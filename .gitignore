@@ -72,3 +72,6 @@ Thumbs.db
 node_modules/
 dist/
 build/
+
+# Release artifacts are published via GitHub Releases, not committed.
+/dist/
