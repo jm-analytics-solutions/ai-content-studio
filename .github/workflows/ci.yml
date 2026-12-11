@@ -118,7 +118,7 @@ jobs:
       - name: Build archive and verify extraction
         run: |
           git archive --format=zip --prefix=ai-content-studio/ -o dist.zip HEAD
-          python - <<'EOF'
+          python3 - <<'EOF'
           import zipfile, hashlib, pathlib
           with zipfile.ZipFile('dist.zip') as z:
               names = [n for n in z.namelist() if not n.endswith('/')]
