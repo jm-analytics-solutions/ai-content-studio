@@ -1,4 +1,9 @@
 {
+  "hyperframes": {
+    "repository": "https://github.com/heygen-com/hyperframes",
+    "version": "0.10.32",
+    "license": "Apache-2.0"
+  },
   "whisper_cpp": {
     "repository": "https://github.com/ggml-org/whisper.cpp",
     "release_asset_tag": "b5907",

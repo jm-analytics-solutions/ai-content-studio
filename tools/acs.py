@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from acs_media import benchmark, demo, executable, physical_hardware
+from acs_media import benchmark, demo, executable, physical_hardware, runtime_path
 from acs_preferences import DEFAULTS, agent_command, configure, preferences
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,8 @@ PROFILES_FILE = Path(__file__).resolve().parents[1] / "profiles" / "performance.
 
 
 def root_path(value: str | None) -> Path:
-    raw = value or os.environ.get("AI_CONTENT_STUDIO_ROOT") or os.environ.get("AV_FRAMEWORK_ROOT")
+    # The historic launcher variable can point at a different checkout in a shared host.
+    raw = value or os.environ.get("AI_CONTENT_STUDIO_ROOT")
     return Path(raw).expanduser().resolve() if raw else DEFAULT_ROOT.resolve()
 
 
@@ -81,15 +82,7 @@ def version(command: list[str]) -> str | None:
     return None
 
 
-def locate_configured(root: Path, name: str, configured: str, env_name: str | None = None) -> str | None:
-    value = os.environ.get(env_name, "") if env_name else ""
-    value = value or configured
-    if not value:
-        return None
-    path = Path(value).expanduser()
-    if not path.is_absolute():
-        path = root / path
-    return str(path.resolve()) if path.exists() else None
+
 
 
 def doctor(root: Path, as_json: bool) -> int:
@@ -97,30 +90,18 @@ def doctor(root: Path, as_json: bool) -> int:
     paths = config.get("paths", {}) if isinstance(config.get("paths"), dict) else {}
     ffmpeg = executable(root, paths, 'ffmpeg')
     ffprobe = executable(root, paths, 'ffprobe')
-    node = shutil.which("node")
+    node = runtime_path(root, paths, "node")
     git = shutil.which("git")
     gh = shutil.which("gh")
     memory = memory_bytes()
     disk_free = shutil.disk_usage(root if root.exists() else root.parent).free
     gpu = version(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"])
-    python_candidates = [
-        locate_configured(root, "python", str(paths.get("python", "")), "HYPERFRAMES_PYTHON"),
-        str(root / "tools" / ".venv" / "Scripts" / "python.exe") if (root / "tools" / ".venv" / "Scripts" / "python.exe").is_file() else None,
-        str(root / "tools" / ".venv" / "bin" / "python") if (root / "tools" / ".venv" / "bin" / "python").is_file() else None,
-        sys.executable,
-    ]
-    python_path = next((p for p in python_candidates if p), sys.executable)
-    whisper = locate_configured(root, "whisper_cli", str(paths.get("whisper_cli", "")), "HYPERFRAMES_WHISPER_PATH")
-    hf_value = os.environ.get("HYPERFRAMES_CLI_ENTRY", str(paths.get("hyperframes_cli", "")))
-    hyperframes = locate_configured(root, "hyperframes_cli", hf_value)
-    if not hyperframes:
-        for candidate in (root / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs", root / ".runtime" / "hyperframes" / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs"):
-            if candidate.is_file():
-                hyperframes = str(candidate.resolve())
-                break
-    pybin = Path(python_path)
+    python_path = runtime_path(root, paths, "python")
+    whisper = runtime_path(root, paths, "whisper_cli")
+    hyperframes = runtime_path(root, paths, "hyperframes_cli")
+    pybin = Path(python_path) if python_path else None
     deps = {}
-    if pybin.exists():
+    if pybin:
         probe = "import importlib.util,json; print(json.dumps({x:bool(importlib.util.find_spec(m)) for x,m in {'Pillow':'PIL','numpy':'numpy','opencv':'cv2','soundfile':'soundfile','kokoro':'kokoro_onnx','onnxruntime':'onnxruntime'}.items()}))"
         output = version([str(pybin), "-c", probe])
         if output:
@@ -138,7 +119,7 @@ def doctor(root: Path, as_json: bool) -> int:
     recommended_profile = ("low_resource" if False in minimum.values() else
                            "advanced" if (ram_gib or 0) >= 64 and (cores or 0) >= 8 and disk_gib >= 100 else "balanced")
     checks = {
-        "python": {"available": bool(python_path), "version": version([python_path, "--version"]), "executable": "selected (path withheld)"},
+        "python": {"available": bool(python_path), "version": version([python_path, "--version"]) if python_path else None, "executable": "selected (path withheld)"},
         "ffmpeg": {"available": bool(ffmpeg), "version": version([ffmpeg, "-version"]) if ffmpeg else None},
         "ffprobe": {"available": bool(ffprobe), "version": version([ffprobe, "-version"]) if ffprobe else None},
         "node": {"available": bool(node), "version": version([node, "--version"]) if node else None},
@@ -271,7 +252,10 @@ def main() -> int:
             print(json.dumps(outcome, indent=2))
             return 0
         if args.command == 'av':
-            return subprocess.call([sys.executable, str(root / 'tools/av.py'), *((remainder + args.args) or ['--help'])],
+            python = runtime_path(root, paths, 'python')
+            if not python:
+                raise ValueError('The configured Python runtime could not be found.')
+            return subprocess.call([python, str(root / 'tools/av.py'), *((remainder + args.args) or ['--help'])],
                                    env=os.environ | {'AI_CONTENT_STUDIO_ROOT':str(root)})
         if args.command == "demo":
             print(json.dumps(demo(root, paths, args.output), indent=2))

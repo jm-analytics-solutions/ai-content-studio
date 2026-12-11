@@ -15,6 +15,8 @@ Conservas tu agente y tu modelo. El plugin añade un estudio de marketing y crea
 - **Producción descontrolada.** Nada se renderiza sin aprobar la revisión exacta del guion; nada es final sin aprobar la previa que viste. Publicar sigue siendo decisión tuya.
 - **Inflación de herramientas.** Una CLI (biblioteca estándar de Python) más tus runtimes existentes. Sin Docker, sin servicios web, sin bases vectoriales, sin cuentas obligatorias.
 
+**Candidata local 0.3.0-alpha (sin publicar):** [guía de espacios de trabajo](docs/workspaces.md) e [informe de pruebas](docs/candidate-0.3.md). Puedes pedir: «Usa la carpeta que ya tengo y pásame solo la vista previa de cada pieza». No necesitas mover los originales.
+
 ## Qué puede hacer
 
 - Investigar fechas comerciales, productos comparables y oportunidades de contenido por mercado, con caché por marca.

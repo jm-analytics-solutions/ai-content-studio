@@ -1,5 +1,5 @@
 import asyncio
-import importlib.util
+import importlib.metadata
 import json
 import os
 import re
@@ -19,6 +19,13 @@ import studio_memory as memory
 from studio_adapt import creative_commit, creative_packet
 from studio_research import research_cache, verify_report
 from studio_skills import procedure
+
+
+def pinned_mcp_available():
+    try:
+        return f'mcp=={importlib.metadata.version("mcp")}' == (ROOT/'requirements-mcp.txt').read_text(encoding='utf-8').strip()
+    except importlib.metadata.PackageNotFoundError:
+        return False
 
 
 class StudioTests(unittest.TestCase):
@@ -116,10 +123,16 @@ class StudioTests(unittest.TestCase):
         call('approve-script',confirmed=True,expected=snapshot['token'])
         with self.assertRaisesRegex(ValueError,'preview'): call('final')
         self.assertTrue(call('status')['brief_approved'])
-        def simulate_render(args,**kw): Path(args[args.index('--output')+1]).write_bytes(b'test output')
+        def simulate_render(args,**kw):
+            Path(args[args.index('--output')+1]).write_bytes(b'test output')
+            return campaign.subprocess.CompletedProcess(args, 0, stdout=json.dumps({'validation': {'checks': {'decoded_by_ffmpeg': True}}}))
+        draft=self.base/'preview.mp4'; final=self.base/'final.mp4'
+        with patch.object(campaign.subprocess,'run',return_value=campaign.subprocess.CompletedProcess([], 0, stdout='{}')):
+            with self.assertRaisesRegex(ValueError, 'technical review'):
+                call('preview',output=draft)
+        self.assertFalse(draft.exists())
         with patch.object(campaign.subprocess,'run',side_effect=simulate_render):
-            draft=self.base/'preview.mp4'; final=self.base/'final.mp4'
-            call('preview',output=draft)
+            self.assertTrue(call('preview',output=draft)['technical_review']['checks']['decoded_by_ffmpeg'])
             call('approve-preview',confirmed=True)
             call('final',output=final)
         self.assertTrue(final.exists())
@@ -128,6 +141,22 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(call('draft',script=v1['script'],project=project)['rev'],2)
         with self.assertRaisesRegex(ValueError,'current revision'): call('preview')
         with self.assertRaisesRegex(ValueError,'approve'): call('preview',2)
+
+    def test_storyboard_is_optional_and_tied_to_the_draft(self):
+        project = self.base/'composition'; project.mkdir()
+        (project/'index.html').write_text('<html>draft</html>', encoding='utf-8')
+        def draft():
+            return campaign.action('draft','sun','board',script='First frame and close',project=project)
+        self.assertEqual(draft()['rev'], 1)
+        self.assertIsNone(campaign.review('approve-script','sun','board',1)['storyboard'])
+        board = project/'storyboard.jpg'; board.write_bytes(b'First synthetic evidence')
+        self.assertEqual(draft()['rev'], 2)
+        snapshot = campaign.review('approve-script','sun','board',2)
+        self.assertEqual(Path(snapshot['storyboard']), board)
+        board.write_bytes(b'Different synthetic evidence')
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            campaign.action('approve-script','sun','board',2,confirmed=True,expected=snapshot['token'])
+        self.assertEqual(draft()['rev'], 3)
 
     def test_deterministic_dream_archive_is_reversible(self):
         memory.set_learning(True)
@@ -178,10 +207,10 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(procedure('show','brand:sun','brand-creative-defaults',1),{'active':False})
 
     def test_research_cache_scope_market_freshness(self):
-        from datetime import date
+        from datetime import UTC, datetime
         self.brand()
         report=json.loads((ROOT/'examples/commercial-synthetic/research.json').read_text(encoding='utf-8'))
-        report['as_of']=date.today().isoformat()
+        report['as_of']=datetime.now(UTC).date().isoformat()
         report['findings']=[{'kind':'hypothesis','claim':'Try a close-up','limitation':'Not measured'}]
         self.assertFalse(research_cache('sun','valentine',market='ES')['hit'])
         research_cache('sun','valentine',report)
@@ -211,7 +240,7 @@ class StudioTests(unittest.TestCase):
         for name,entry in config['providers'].items():
             self.assertFalse(entry.get('enabled',True),f'{name} must default to disabled')
 
-    @unittest.skipUnless(importlib.util.find_spec('mcp'),'Optional SDK not installed')
+    @unittest.skipUnless(pinned_mcp_available(), 'Optional pinned MCP SDK not installed')
     def test_real_mcp_stdio_roundtrip(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

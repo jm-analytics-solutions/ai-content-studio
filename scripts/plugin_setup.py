@@ -65,12 +65,14 @@ def self_test():
             if f'name: {p.parent.name}\n' in p.read_text(encoding='utf-8')]
     if manifest['name']!='ai-content-studio' or not skills:
         raise ValueError('Incomplete plugin checkout.')
-    from acs_media import physical_hardware
+    from acs import config_for
+    from acs_media import physical_hardware, runtime_path
+    paths = config_for(ROOT).get('paths', {})
     cores,ram,drive=physical_hardware()
     result={'platform':platform.system(),'cores':cores,'threads':os.cpu_count(),
             'installed_ram_gib':round(ram/1024**3,1) if ram else None,'drive':drive,
             'free_gib':round(shutil.disk_usage(ROOT).free/1024**3,1),'skills':sorted(skills),'media_test':'not-run'}
-    if shutil.which('ffmpeg') and shutil.which('ffprobe'):
+    if runtime_path(ROOT,paths,'ffmpeg') and runtime_path(ROOT,paths,'ffprobe'):
         with tempfile.TemporaryDirectory(prefix='acs-install-check-') as tmp:
             probe=run([sys.executable,str(ROOT/'tools/acs.py'),'--root',str(ROOT),'demo','--output',str(Path(tmp)/'demo.mp4')],
                       capture=True,timeout=90)

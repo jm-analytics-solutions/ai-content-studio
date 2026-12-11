@@ -28,19 +28,15 @@ if [ "$INSTALL_PYTHON" -eq 1 ]; then
 fi
 
 if [ "$INSTALL_HYPERFRAMES" -eq 1 ]; then
-  HF_CANDIDATE=${HYPERFRAMES_CLI_ENTRY:-}
-  if [ -z "$HF_CANDIDATE" ] && [ -f "$ROOT/config.local.json" ]; then
-    HF_CANDIDATE=$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("paths",{}).get("hyperframes_cli", ""))' "$ROOT/config.local.json" 2>/dev/null || true)
-  fi
+  HF_CANDIDATE=$("$PYTHON" -c 'import os,sys; from pathlib import Path; r=Path(sys.argv[1]); sys.path.insert(0,str(r/"tools")); from acs import config_for; from acs_media import runtime_path; p=config_for(r).get("paths",{}); f=runtime_path(r,p,"hyperframes_cli"); print(f or ""); sys.exit(1 if not f and (p.get("hyperframes_cli") or os.getenv("HYPERFRAMES_CLI_ENTRY")) else 0)' "$ROOT") || { echo 'Configured HyperFrames runtime not found; no replacement was installed.' >&2; exit 2; }
   if [ -n "$HF_CANDIDATE" ] && [ -f "$HF_CANDIDATE" ]; then
-    printf '%s\n' 'Reusing the already installed HyperFrames CLI; no npm installation was run.'
-  elif [ -f "$ROOT/node_modules/hyperframes/bin/hyperframes.mjs" ] || [ -f "$ROOT/.runtime/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs" ]; then
     printf '%s\n' 'Reusing the already installed HyperFrames CLI; no npm installation was run.'
   else
     command -v node >/dev/null 2>&1 || { echo 'Node.js is required for the opt-in HyperFrames install.' >&2; exit 2; }
     command -v npm >/dev/null 2>&1 || { echo 'npm is required for the opt-in HyperFrames install.' >&2; exit 2; }
     mkdir -p "$ROOT/.runtime/hyperframes"
-    npm install --prefix "$ROOT/.runtime/hyperframes" --no-audit --no-fund hyperframes@0.10.32
+    PIN=$("$PYTHON" -c 'import json,re,sys; from pathlib import Path; v=json.loads(Path(sys.argv[1]).read_text())["hyperframes"]["version"]; assert re.fullmatch(r"\d+\.\d+\.\d+",v); print(v)' "$ROOT/models/manifest.json")
+    npm install --prefix "$ROOT/.runtime/hyperframes" --no-audit --no-fund --save-exact "hyperframes@$PIN"
   fi
 fi
 

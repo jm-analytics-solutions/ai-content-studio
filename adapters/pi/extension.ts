@@ -1,8 +1,9 @@
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { hook } from '../../hooks/launch.mjs';
 
 const route = /ai content studio|\b(?:campaña|campaign|guion|storyboard|v[ií]deo|reel|locución|voiceover|collage)\b/i;
+const media = /\b(?:v[ií]deos?|reels?|tiktok|collages?|fotogramas?|fotograf[ií]as?|storyboard)\b/i;
 const standing = /^(para la marca|for brand)\s+.+,\s*(siempre prefiero|i always prefer) /i;
 const correction = /prefiero transiciones|i prefer (?:softer|smoother) transitions|logo (?:está|es) demasiado grande|logo is too (?:big|large)/i;
 const named = /(?:\b(?:para la marca|for brand|marca:)\s+|@brand:)([a-z0-9]+(?:-[a-z0-9]+)*)/i;
@@ -23,9 +24,40 @@ export default function (pi: ExtensionAPI) {
   let brand: string|undefined;
   let attempted=new Set<string>();
   pi.on('session_start',()=>{focused=false; brand=undefined; attempted.clear();});
+  const enablesImages = (model: ExtensionContext['model']) => model?.input.includes('image') === true;
+  async function vision(ctx: ExtensionContext) {
+    const active = ctx.model;
+    if (enablesImages(active)) return {vision:true, changed:false};
+    // Use Pi's authenticated catalogue, restricted to this provider and this session's scope.
+    const scoped = ctx.scopedModels ?? [];
+    const candidates = active ? (scoped.length ? scoped.map(x => x.model) : ctx.modelRegistry.getAvailable())
+      .filter(m => m.provider === active.provider && enablesImages(m)) : [];
+    const prices = ['input','output','cacheRead','cacheWrite'] as const;
+    // Avoid cost increases, unknown pricing and loss of working context. No network or test inference.
+    const compatible = active && candidates.find(m => m.api === active.api && m.contextWindow >= active.contextWindow &&
+      prices.every(k => Number.isFinite(m.cost?.[k]) && Number.isFinite(active.cost?.[k]) && m.cost[k] <= active.cost[k]));
+    if (active && compatible) {
+      let changed = false;
+      try { changed = await pi.setModel(compatible); } catch { /* use native picker instead */ }
+      if (changed) {
+        pi.appendEntry('acs-vision', {from:active.id,to:compatible.id,provider:active.provider});
+        if (ctx.hasUI) ctx.ui.notify('Studio: modelo con visión preparado para esta conversación.', 'info');
+        return {vision:true, changed:true};
+      }
+    }
+    return {vision:false, changed:false, candidate:candidates[0]?.id,
+      next:candidates.length ? 'Use Pi /model if visual review is essential; confirm any additional cost first.' :
+        'No same-provider vision model in this session. Continue with metadata/transcript only; do not claim visual inspection.'};
+  }
   pi.registerCommand('acs-status', {
-    description: 'Check the local AI Content Studio plugin.',
-    handler: async (_args, ctx) => ctx.ui.notify('AI Content Studio is ready. Say what you want to make or research.', 'info'),
+    description: 'Check the loaded Studio adapter and active model input.',
+    handler: async (_args, ctx) => ctx.ui.notify(`AI Content Studio · Pi activo · visión: ${enablesImages(ctx.model) ? 'sí' : 'no'}`, 'info'),
+  });
+  pi.registerTool({
+    name:'acs_vision', label:'Studio visual preflight',
+    description:'For Studio work that requires seeing local video frames or images, call once before reading images if vision is unknown. Keeps the current model if compatible; only uses an eligible same-provider model at no higher catalog rates. Never calls a model itself.',
+    parameters:Type.Object({}),
+    async execute(_id,_params,_signal,_update,ctx) {return reply(await vision(ctx));},
   });
   pi.registerTool({
     name:'acs_recall',label:'Studio memory',description:'Recall the named brand’s short local memories, only with its context-sharing consent. Use only for relevant Studio work.',
@@ -70,8 +102,18 @@ export default function (pi: ExtensionAPI) {
     focused=route.test(event.text) || (focused && correction.test(event.text));
     if (!focused) brand=undefined;
   });
-  pi.on('before_agent_start', (event) => {
-    if (event.messageType !== 'user' || event.prompt.length > 4000 || !route.test(event.prompt)) return;
+  pi.on('before_agent_start', async (event,ctx) => {
+    const sections = event.systemPromptOptions.sections;
+    delete sections.acs_media_workflow;
+    if (event.messageType !== 'user' || event.prompt.length > 4000) return;
+    if (media.test(event.prompt)) {
+      const ready = event.images?.length ? (await vision(ctx)).vision : enablesImages(ctx.model);
+      sections.acs_media_workflow = 'For this Studio task use studio-production as the sole workflow coordinator. ' +
+        'Reuse relevant native technical tools without following competing legacy workflows or paths. ' +
+        (ready ? 'The active model supports image input.' :
+         'Vision is not confirmed: use acs_vision before opening visual evidence; if unavailable, label visual claims unverified.');
+    }
+    if (!route.test(event.prompt)) return;
     const output=hook('pi',JSON.stringify({prompt:event.prompt,focused,brand}));
     if (!output) return;
     try {

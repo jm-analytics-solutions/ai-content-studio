@@ -17,6 +17,8 @@ You keep your AI agent and your model. The plugin adds a marketing/creative stud
 - **Runaway production.** Nothing renders before you approve the exact script revision; nothing is final before you approve the preview you watched. Publishing stays yours.
 - **Tool sprawl.** One CLI (Python standard library) plus your existing FFmpeg/Node runtimes. No Docker, no web services, no vector databases, no mandatory cloud accounts.
 
+**Unpublished 0.3.0-alpha candidate:** [workspace guide](docs/workspaces.md) and [validation report](docs/candidate-0.3.md). Ask Studio to use an existing project folder and return just the current preview or approved delivery.
+
 ## What it can do
 
 - Research commercial dates, comparable products and content opportunities for a market, and cache findings per brand.

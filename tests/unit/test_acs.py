@@ -1,9 +1,11 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 ACS = ROOT / "tools" / "acs.py"
@@ -29,6 +31,29 @@ class PortableCliTests(unittest.TestCase):
             probe = 'import sys; sys.path.insert(0,sys.argv[1]); from acs import config_for; from pathlib import Path; print(config_for(Path(sys.argv[2]))["paths"]["ffmpeg"])'
             output = subprocess.check_output([sys.executable, '-c', probe, str(ACS.parent), tmp], text=True)
             self.assertEqual(output.strip(), 'custom-ffmpeg')
+
+    def test_legacy_root_does_not_redirect_a_public_entry_point(self):
+        sys.path.insert(0,str(ACS.parent))
+        from acs import root_path
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'AV_FRAMEWORK_ROOT':tmp}, clear=True):
+            self.assertEqual(root_path(None),ROOT.resolve())
+            self.assertEqual(root_path(tmp),Path(tmp).resolve())
+
+    def test_runtime_resolution_reuses_local_binaries_without_path(self):
+        sys.path.insert(0, str(ACS.parent))
+        from acs_media import runtime_path
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'PATH':''}, clear=True):
+            root = Path(tmp).resolve()
+            engine = root/'.runtime/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs'
+            engine.parent.mkdir(parents=True)
+            engine.touch()
+            encoder = root/'bin/fake ffmpeg.exe'
+            encoder.parent.mkdir()
+            encoder.touch()
+            self.assertEqual(Path(runtime_path(root, {}, 'hyperframes_cli')), engine)
+            self.assertEqual(Path(runtime_path(root, {'ffmpeg':'bin/fake ffmpeg.exe'}, 'ffmpeg')), encoder)
+            with patch.dict(os.environ, {'FFMPEG':str(root/'explicit but missing.exe')}):
+                self.assertIsNone(runtime_path(root, {'ffmpeg':'bin/fake ffmpeg.exe'}, 'ffmpeg'))
 
     def test_portable_root_doctor_and_profiles_do_not_need_installation(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $root
 $env:AI_CONTENT_STUDIO_ROOT = $root
-Remove-Item Env:AV_FRAMEWORK_ROOT,Env:ACS_DETECTED_FFMPEG,Env:ACS_DETECTED_FFPROBE -ErrorAction SilentlyContinue
+Remove-Item Env:AV_FRAMEWORK_ROOT,Env:ACS_DETECTED_FFMPEG,Env:ACS_DETECTED_FFPROBE,Env:ACS_DETECTED_HYPERFRAMES_CLI -ErrorAction SilentlyContinue
 $env:npm_config_prefix = Join-Path $root '.runtime\npm-global'
 $env:npm_config_cache = Join-Path $root '.runtime\npm-cache'
 $env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
@@ -121,19 +121,28 @@ if ($modulesWanted -contains 'hyperframes') {
         Install-System 'OpenJS.NodeJS.LTS'; $node = Find-Node
     }
     if (-not $node) { throw 'Node.js >=22.19 could not be resolved. Reopen the terminal and retry.' }
-    $npm = Join-Path (Split-Path -Parent $node) 'npm.cmd'
-    if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'npm.cmd missing alongside Node.js.' }
-    $hfRoot = Join-Path $root '.runtime\hyperframes'
-    $hf = Join-Path $hfRoot 'node_modules\hyperframes\bin\hyperframes.mjs'
-    if (-not (Test-Path -LiteralPath $hf -PathType Leaf)) {
-        New-Item -ItemType Directory -Force -Path $hfRoot | Out-Null
-        Invoke-Checked $npm @('install','--prefix',$hfRoot,'--registry','https://registry.npmjs.org/','--no-audit','--no-fund','--save-exact','hyperframes@0.10.32')
-    } else { Write-Output 'Reusing project HyperFrames.' }
-    Invoke-Checked $node @($hf,'--version')
-    $env:HYPERFRAMES_CACHE_DIR = Join-Path $root '.runtime\hyperframes-cache'
     $env:HYPERFRAMES_NO_TELEMETRY = '1'
+    $env:HYPERFRAMES_NO_UPDATE_CHECK = '1'
+    $env:HYPERFRAMES_SKIP_SKILLS = '1'
     $env:DO_NOT_TRACK = '1'
-    Invoke-Checked $node @($hf,'browser','ensure')
+    $hf = & $py -c 'import os,sys; sys.path.insert(0,''tools''); from acs import config_for, root_path; from acs_media import runtime_path; r=root_path(None); p=config_for(r).get(''paths'',{}); f=runtime_path(r,p,''hyperframes_cli''); print(f or ''''); sys.exit(1 if not f and (p.get(''hyperframes_cli'') or os.getenv(''HYPERFRAMES_CLI_ENTRY'')) else 0)'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the existing HyperFrames runtime.' }
+    $pin = (Get-Content -Raw -LiteralPath (Join-Path $root 'models\manifest.json') | ConvertFrom-Json).hyperframes.version
+    if ($hf) {
+        Write-Output 'Reusing the configured HyperFrames runtime; no npm or browser installation.'
+        $env:ACS_DETECTED_HYPERFRAMES_CLI = $hf
+    } else {
+        $npm = Join-Path (Split-Path -Parent $node) 'npm.cmd'
+        if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'npm.cmd missing alongside Node.js.' }
+        if ($pin -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid HyperFrames version in manifest.' }
+        $hfRoot = Join-Path $root '.runtime\hyperframes'
+        New-Item -ItemType Directory -Force -Path $hfRoot | Out-Null
+        Invoke-Checked $npm @('install','--prefix',$hfRoot,'--registry','https://registry.npmjs.org/','--no-audit','--no-fund','--save-exact',"hyperframes@$pin")
+        $hf = Join-Path $hfRoot 'node_modules\hyperframes\bin\hyperframes.mjs'
+        $env:HYPERFRAMES_CACHE_DIR = Join-Path $root '.runtime\hyperframes-cache'
+        Invoke-Checked $node @($hf,'browser','ensure')
+    }
+    Invoke-Checked $node @($hf,'--version')
 }
 Invoke-Checked $py (@('scripts/setup_modules.py') + $modulesWanted)
 Invoke-Checked $py @('tools/acs.py','--json','doctor')

@@ -1,0 +1,41 @@
+# Candidate review · 0.3.0-alpha (not published)
+
+## Findings and changes
+
+| Problem in the baseline | Change in this candidate |
+|---|---|
+| A title, a decoder success, or a text-only model could be mistaken for visual review. | Pi checks image input through its own catalog. A switch is session-only and limited to the scoped authenticated provider, the same API, an adequate context window and no higher known rates. The core stays local and does not call models. The workflow distinguishes observation, transcript, technical measurements and inference. |
+| Setup, diagnostics and production could discover different toolchains; an old launcher variable could redirect this checkout. | The CLI, probes and campaign renderer share local runtime resolution; explicit supported overrides remain. `AV_FRAMEWORK_ROOT` no longer redirects the public CLI; `--root` and `AI_CONTENT_STUDIO_ROOT` remain. The Windows and shell installers read the same HyperFrames pin and reuse a configured CLI before installing. |
+| Ad hoc frame extraction and same-duration comparisons were unreliable. | Bounded frame samples include requested source times, byte-identical duplicates use SHA-256 after size filtering, and reviewable filler/manual cuts use a shared audio/video timeline. Different encodes are only probable equivalents after corroboration. |
+| The script did not capture how the piece should look, and desktop file names were being used as revision state. | An optional storyboard travels with the exact script revision. One visible proposal/preview per piece, one visible approved final, revision archives in `.studio`, and existing approval hashes remain authoritative in SQLite. A modified/unowned view is a conflict, not a file to overwrite. No relocation of existing projects. |
+| A render could pass decode while contradicting the storyboard. | Campaigns must pass local probe/decode before handoff; visual, narrative and sound checks remain separate. The first synthetic render omitted the planned closing card despite decoding. The corrected example has distinct beats and an explicit close; the test checks a closing-card region from the **rendered MP4**. |
+| Installed skills, catalog availability and code rights were being treated as one question. | Setup-only `hyperframes-audit`, Registry First with a selected item into staging, source/dependency review, and private retention of editable source and lockfiles. No automatic upgrades, telemetry, Pro workflows or additional dependencies. |
+
+See [architecture](architecture.md), [workspace handbook](workspaces.md) and [design references](references.md). The optional MCP remains on its existing pinned version. No model weights, paid services or alternative editor were adopted.
+
+## Real checks and measurements
+
+- **Windows x64, Python 3.13, Pi 1.9.1, Node 22.21, HyperFrames 0.10.32, FFmpeg 9.1.** Pi's loopback fixture exercised a text-only model, an attached image reaching the selected model, local-file preflight and a scoped/cost-blocked fallback. The routing branch added one request for the local-file preflight; attached media used the compatible model on the first request. No paid calls; this fixture does not judge creative quality. The real visual pass inspected the synthetic contact sheets in the active multimodal session. No separate evaluator was available.
+- **HyperFrames audit.** Upstream's `v0.10.32` tree and the local standalone core matched byte-for-byte (261 tracked files across all six skills). The official `skills check` for that directory reported six current, zero outdated and three optional skills missing: Figma, slideshow and Remotion migration. CLI and render/browser/FFmpeg checks passed. Upstream reported `v0.10.36` on the audit date; no automatic upgrade. Optional MusicGen and Docker were not needed or available. Premium reverse/templates, provider permissions and live Codex/Claude clients were not exercised.
+- **Registry example (synthetic educational interview).** The pinned official catalog returned `lt-clean-bar` for a generic lower-third search. Official `add` installed one editable block and a lockfile into a scratch folder. Source inspection found a remote GSAP CDN; the test substituted an already present, reviewed local GSAP 3.15.0 copy, changed the placeholder text and accent, fixed a fragment warning affecting the root contract, and ran local `check` and `snapshot`. Result: zero lint errors and one nesting warning (a standalone overlay proof, not a final film). The still was visually inspected; no registry code or vendor binary was bundled. Local `audio` also measured the synthetic campaign mix. Listening, voice naturalness, Pro and cloud output were not tested.
+- **Commercial synthetic example.** The fixture generates photos, a clip and a tone; it renders two previews and one approved final, reuses all four inventory records and a research result, and checks original hashes. The preview path stays stable while the archived version remains readable. Four frames of the final show the main shot, detail and closing card. Separate workspace tests cover arbitrary aliases, two pieces, user modifications and old campaign-schema migration.
+
+| Measure | Public baseline | Candidate observation |
+|---|---:|---:|
+| Preview files visible after two revisions | 2 | 1 |
+| MP4s visible after delivery | 3 (279,413 B) | 2 (213,816 B), plus current proposal |
+| Canonical private MP4s in managed history | Not separated | 3 (315,198 B) |
+| Comparable first rehearsal render + staging time, 3 outputs | 63.81 s | 68.94 s with probe/decode; before editorial correction and managed copies |
+| Corrected rehearsal, with managed copies | Not rerun on baseline | 67.46 s for three outputs |
+
+These are single local rehearsal sums, not a general speed claim. The managed sample uses about 529 KB for its MP4 archives and copies, not less total disk. It trades a bounded current copy for easier access and immutable review evidence. Timed runs differed in system load and the last had different creative content. Neither VRAM nor process RSS was isolated; no billing or token savings were inferred. The host shows one proposal/preview and asks no technical configuration question in the fixture; creative approvals still happen twice. There was no benchmark of a local semantic model: llama.cpp/weights were not already available and none were installed just to produce a number.
+
+## Privacy and release checks
+
+Unit results: 34 passed, 2 explicitly skipped (pinned optional MCP SDK not present; Windows could not create the test symlink). Native Pi and the managed synthetic media rehearsal passed separately. The managed publication path currently covers campaign MP4s and their proposals; static assets may use the planned layout but do not get automatic version publication. Managed projects do not migrate pre-existing scattered files, snapshot mutable editables, or prune archived renditions.
+
+The working tree and Git history paths/added lines were scanned for private media, state, old machine paths and common token patterns; no matches were found in that targeted scan. The official manifest schemas were validated. OSV returned no advisories for the 21 pinned Python package/version pairs queried; this was not a complete transitive binary audit or an independent security review. Keep Apache-2.0 for our code and existing third-party notices. The optional pinned MCP live test and Windows symlink test can be skipped with visible reasons if the environment lacks their prerequisites. Before publishing, run the existing CI audit and obtain independent review; do not claim cross-platform install or professional live-audio quality based on the fixtures.
+
+## Next priorities
+
+P1: consent-preserving reuse of outputs beyond the existing metadata/research caches, full caption/audio editorial examples, more diverse perceptual samples and disk/latency budgets. P2: evidence-based consolidation without expanding automatic preferences indiscriminately. P3: native Codex/Claude and full macOS/Linux installs. Keep optional local vision experiments separate until the exact runtime/projector/model combination is license-checked and measured (grounded item/shot QA, latency, peak RAM/VRAM, installation size and privacy).

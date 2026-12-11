@@ -10,11 +10,38 @@ from pathlib import Path
 CPU = 'libx264'
 
 
+def runtime_path(root, paths, name):
+    """Resolve existing local runtimes. An explicit but invalid override is not replaced silently."""
+    env = {'python': ('HYPERFRAMES_PYTHON',), 'whisper_cli': ('HYPERFRAMES_WHISPER_PATH',),
+           'hyperframes_cli': ('HYPERFRAMES_CLI_ENTRY',), 'hyperframes_cache': ('HYPERFRAMES_CACHE_DIR',),
+           'ffmpeg': ('FFMPEG', 'HYPERFRAMES_FFMPEG_PATH'), 'ffprobe': ('FFPROBE', 'HYPERFRAMES_FFPROBE_PATH')}
+    value = next((os.environ[k] for k in env.get(name, ()) if os.environ.get(k)), None) or paths.get(name)
+    bin_names = {'ffmpeg', 'ffprobe', 'python', 'node', 'whisper_cli'}
+    if value:
+        p = Path(value).expanduser()
+        if name in bin_names and not p.is_absolute() and p.name == str(value):
+            return shutil.which(str(value))
+        p = (root / p).resolve()
+        if name == 'hyperframes_cache':
+            return str(p)
+        return str(p) if p.is_file() else None
+    if name in {'ffmpeg', 'ffprobe', 'node'}:
+        return shutil.which(name)
+    if name == 'hyperframes_cache':
+        return str(Path.home() / '.cache' / 'hyperframes')
+    candidates = {
+        'python': [root / 'tools/.venv/Scripts/python.exe', root / 'tools/.venv/bin/python', Path(sys.executable)],
+        'whisper_cli': [root / 'bin/whisper/Release/whisper-cli.exe', root / 'bin/whisper/whisper-cli'],
+        'hyperframes_cli': [root / 'node_modules/hyperframes/bin/hyperframes.mjs',
+                            root / '.runtime/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs'],
+        'kokoro_model': [root / 'models/kokoro/kokoro-v1.0.int8.onnx'],
+        'kokoro_voices': [root / 'models/kokoro/voices-v1.0.bin'],
+    }
+    return next((str(p) for p in candidates.get(name, ()) if p.is_file()), None)
+
+
 def executable(root, paths, name):
-    value = os.environ.get(name.upper()) or paths.get(name) or name
-    if '/' in value or '\\' in value:
-        return str(root / value)
-    return shutil.which(value)
+    return runtime_path(root, paths, name)
 
 
 def physical_hardware():

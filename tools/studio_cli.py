@@ -11,6 +11,8 @@ from pathlib import Path
 import studio_campaign as campaigns
 import studio_context as context
 import studio_memory as memory
+import studio_workspace as workspace
+from acs_preferences import preferences
 from studio_adapt import creative_commit, creative_packet, onboarding
 from studio_research import PROFILES, note_outcome, research_cache, tools, verify_report
 from studio_skills import procedure
@@ -51,6 +53,12 @@ def main(argv=None):
     for key in ('export','import'):
         sub.add_parser(key).add_argument('file',type=Path)
     s=sub.add_parser('campaign'); s.add_argument('operation',choices=('draft','status','approve-script','preview','approve-preview','final')); s.add_argument('brand'); s.add_argument('name'); s.add_argument('--revision',type=int); s.add_argument('--script-file',type=Path); s.add_argument('--project',type=Path); s.add_argument('--output',type=Path)
+    s.add_argument('--workspace', type=Path, help='Bind a project folder on draft; managed preview and final need no --output')
+    s.add_argument('--language', choices=('es','en')); s.add_argument('--layout', type=Path)
+    w=sub.add_parser('workspace', help='Plan localized folders; never moves existing media')
+    w.add_argument('folder', type=Path); w.add_argument('--language', choices=('es','en')); w.add_argument('--layout', type=Path)
+    w.add_argument('--brand'); w.add_argument('--piece'); w.add_argument('--prepare-editable', action='store_true')
+    w.add_argument('--revision', type=int, help='Use a separate editable folder for this revision')
     s=sub.add_parser('skill'); s.add_argument('operation',choices=('draft','show','activate','undo')); s.add_argument('scope'); s.add_argument('name'); s.add_argument('--version',type=int); s.add_argument('--description'); s.add_argument('--body-file',type=Path); s.add_argument('--evidence')
     args=parser.parse_args(argv); cmd=args.command
     try:
@@ -109,11 +117,34 @@ def main(argv=None):
         elif cmd=='import':
             if args.file.stat().st_size>8_000_000: raise ValueError('Export exceeds import limit.')
             result=memory.transfer(json.loads(args.file.read_text(encoding='utf-8')))
-        elif cmd=='campaign':
-            label=f'{args.operation}:{args.brand}/{args.name}@{args.revision}'
-            confirmed=gate(label) if args.operation.startswith('approve-') else False
-            result=campaigns.action(args.operation,args.brand,args.name,args.revision,
-                    args.script_file.read_text(encoding='utf-8') if args.script_file else None,args.project,confirmed,args.output)
+        elif cmd in ('campaign','workspace'):
+            folder = args.folder if cmd=='workspace' else args.workspace
+            if folder is None and (args.language or args.layout):
+                raise ValueError('Set the workspace folder when choosing its layout or language.')
+            layout = workspace.plan(folder, args.language or preferences(memory.ROOT)['language'],
+                                    json.loads(args.layout.read_text(encoding='utf-8')) if args.layout else None) if folder else None
+            if cmd=='workspace':
+                result = layout
+                if bool(args.brand) != bool(args.piece) or ((args.prepare_editable or args.revision is not None) and not args.brand):
+                    raise ValueError('Specify both the brand and piece for an editable composition location.')
+                if args.brand:
+                    editable = workspace.locations(layout,args.brand,args.piece)['editable']
+                    if args.revision is not None:
+                        if args.revision < 1:
+                            raise ValueError('The revision must be positive.')
+                        editable = workspace.safe(Path(layout['root']),editable.relative_to(layout['root'])/f'r{args.revision:04d}')
+                    result['editable_project'] = str(editable)
+                if args.prepare_editable:
+                    workspace.prepare_internal(Path(layout['root']))
+                    Path(result['editable_project']).mkdir(parents=True, exist_ok=True)
+            else:
+                if folder and args.operation != 'draft':
+                    raise ValueError('Bind the workspace on draft, not on approval or export.')
+                label=f'{args.operation}:{args.brand}/{args.name}@{args.revision}'
+                confirmed=gate(label) if args.operation.startswith('approve-') else False
+                result=campaigns.action(args.operation,args.brand,args.name,args.revision,
+                        args.script_file.read_text(encoding='utf-8') if args.script_file else None,args.project,confirmed,args.output,
+                        layout=layout)
         elif cmd=='skill':
             confirmed=gate(f'{args.operation}:{args.scope}/{args.name}@{args.version}') if args.operation in ('activate','undo') else False
             result=procedure(args.operation,args.scope,args.name,args.version,args.description,

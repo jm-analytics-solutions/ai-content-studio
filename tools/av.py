@@ -18,8 +18,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(os.environ.get("AI_CONTENT_STUDIO_ROOT") or os.environ.get("AV_FRAMEWORK_ROOT") or Path(__file__).resolve().parents[1]).expanduser().resolve()
-CONFIG_PATH = ROOT / "config.json"
+import av_cuts
+from acs import config_for, root_path
+from acs_media import runtime_path
+
+ROOT = root_path(None)
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".wma"}
@@ -27,55 +30,23 @@ MEDIA_EXTS = IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS
 
 
 def load_config() -> dict[str, Any]:
-    if not CONFIG_PATH.exists():
-        raise RuntimeError(f"Falta la configuración portable: {CONFIG_PATH}")
-    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    for path in (ROOT / "config.local.json", ROOT / ".local" / "config.json"):
-        if path.is_file():
-            local = json.loads(path.read_text(encoding="utf-8"))
-            for key, value in local.items():
-                if key in ("paths", "providers") and isinstance(value, dict):
-                    cfg.setdefault(key, {}).update(value)
-                else:
-                    cfg[key] = value
-    return cfg
+    return config_for(ROOT)
 
 
-def configured(name: str, fallback: str | None = None) -> str:
-    env_names = {
-        "python": "HYPERFRAMES_PYTHON", "whisper_cli": "HYPERFRAMES_WHISPER_PATH",
-        "hyperframes_cli": "HYPERFRAMES_CLI_ENTRY", "hyperframes_cache": "HYPERFRAMES_CACHE_DIR",
-    }
-    val = os.environ.get(env_names.get(name, ""), "") or load_config().get("paths", {}).get(name) or fallback
-    if not val:
-        candidates = {
-            "python": [ROOT / "tools" / ".venv" / "Scripts" / "python.exe", ROOT / "tools" / ".venv" / "bin" / "python", sys.executable],
-            "whisper_cli": [ROOT / "bin" / "whisper" / "Release" / "whisper-cli.exe", ROOT / "bin" / "whisper" / "whisper-cli"],
-            "hyperframes_cli": [ROOT / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs", ROOT / ".runtime" / "hyperframes" / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs"],
-            "hyperframes_cache": [Path.home() / ".cache" / "hyperframes"],
-            "kokoro_model": [ROOT / "models" / "kokoro" / "kokoro-v1.0.int8.onnx"],
-            "kokoro_voices": [ROOT / "models" / "kokoro" / "voices-v1.0.bin"],
-        }.get(name, [])
-        val = next((str(p) for p in candidates if Path(p).exists()), None)
-    if not val:
-        raise RuntimeError(f"No está disponible la configuración opcional '{name}'. Define una ruta local o una variable de entorno.")
-    path = Path(str(val)).expanduser()
-    if not path.is_absolute() and ("/" in str(val) or "\\" in str(val)):
-        return str((ROOT / path).resolve())
-    return str(path)
+def configured(name: str) -> str:
+    value = runtime_path(ROOT, load_config().get("paths", {}), name)
+    if value is None:
+        raise RuntimeError(f"No se localizó '{name}'. Ejecuta el diagnóstico de medios para comprobar el entorno.")
+    return value
 
 
 def hyperframes_environment() -> dict[str, str]:
     env = os.environ.copy()
-    env.update({'HYPERFRAMES_NO_TELEMETRY':'1','DO_NOT_TRACK':'1'})
+    env.update({'HYPERFRAMES_NO_TELEMETRY':'1','DO_NOT_TRACK':'1','HYPERFRAMES_NO_UPDATE_CHECK':'1','HYPERFRAMES_SKIP_SKILLS':'1'})
     for key, target in (("python", "HYPERFRAMES_PYTHON"), ("whisper_cli", "HYPERFRAMES_WHISPER_PATH"), ("hyperframes_cache", "HYPERFRAMES_CACHE_DIR"), ("ffmpeg", "HYPERFRAMES_FFMPEG_PATH"), ("ffprobe", "HYPERFRAMES_FFPROBE_PATH")):
-        try:
-            value = configured(key, key if key in ("ffmpeg", "ffprobe") else None)
-        except RuntimeError:
-            continue
-        resolved = (shutil.which(value) or value) if key in ("ffmpeg", "ffprobe") else value
-        if Path(resolved).is_absolute():
-            env[target] = resolved
+        value = runtime_path(ROOT, load_config().get("paths", {}), key)
+        if value and Path(value).is_absolute():
+            env[target] = value
     return env
 
 
@@ -104,7 +75,7 @@ def run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 180, env: dic
 
 
 def ffprobe(path: Path) -> dict[str, Any]:
-    p = run([configured("ffprobe", "ffprobe"), "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)], timeout=60)
+    p = run([configured("ffprobe"), "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)], timeout=60)
     try:
         return json.loads(p.stdout)
     except json.JSONDecodeError as e:
@@ -118,34 +89,77 @@ def emit(data: Any) -> None:
 def cmd_doctor(args: argparse.Namespace) -> None:
     cfg = load_config(); checks = []
     def check(label: str, ok: bool, detail: str, required: bool = True) -> None: checks.append({"check": label, "ok": bool(ok), "required": required, "detail": detail})
-    for exe, label in ((configured("ffmpeg", "ffmpeg"), "FFmpeg"), (configured("ffprobe", "ffprobe"), "FFprobe"), ("node", "Node.js")):
-        path = shutil.which(exe) if not Path(exe).is_absolute() else (exe if Path(exe).exists() else None)
-        check(label, bool(path), path or f"No se localiza {exe}", required=(label != "Node.js"))
+    for key, label in (("ffmpeg", "FFmpeg"), ("ffprobe", "FFprobe"), ("node", "Node.js")):
+        path = runtime_path(ROOT, cfg.get("paths", {}), key)
+        check(label, bool(path), path or "No localizado", required=(label != "Node.js"))
+    paths = {}
     for key in ("python", "whisper_cli", "hyperframes_cli", "kokoro_model", "kokoro_voices"):
         try:
-            path = Path(configured(key)); check(key, path.exists(), str(path), required=(key == "python"))
+            path = Path(configured(key)); check(key, path.is_file(), str(path), required=(key == "python"))
+            if path.is_file(): paths[key] = str(path)
         except RuntimeError as e:
             check(key, False, str(e), required=(key == "python"))
-    py = configured("python")
-    if Path(py).exists():
-        p = run([py, "-c", "import importlib.metadata as m,json; names=['Pillow','numpy','opencv-python-headless','soundfile','kokoro-onnx','yt-dlp','onnxruntime']; print(json.dumps({n:m.version(n) for n in names}))"], timeout=30)
-        check("Python imports/dependencies", True, p.stdout.strip())
-    w = Path(configured("whisper_cli"))
-    if w.exists():
-        p = run([str(w), "--help"], timeout=30)
-        check("whisper-cli executable", "usage" in (p.stdout + p.stderr).lower() or "options" in (p.stdout + p.stderr).lower(), (p.stdout + p.stderr).splitlines()[0:2])
-    hf = Path(configured("hyperframes_cli"))
-    if hf.exists():
-        env = hyperframes_environment()
-        p = run(["node", str(hf), "doctor", "--json"], timeout=100, env=env)
-        doc = json.loads(p.stdout)
-        check("HyperFrames doctor", bool(doc.get("ok")), {"version": doc.get("_meta", {}).get("version"), "checks": [{"name": x.get("name"), "ok": x.get("ok"), "detail": x.get("detail")} for x in doc.get("checks", []) if x.get("name") in ("whisper-cpp", "TTS (Kokoro)", "FFmpeg", "FFprobe", "Chrome", "Node.js", "Memory", "Disk")]})
+
+    def optional(label, command, timeout, interpret, env=None):
+        try:
+            p = run(command, timeout=timeout, env=env)
+            ok, detail = interpret(p)
+            check(label, ok, detail, required=False)
+        except (RuntimeError, ValueError, OSError) as exc:
+            check(label, False, str(exc), required=False)
+
+    if "python" in paths:
+        optional("Python media modules", [paths["python"], "-c",
+                 "import importlib.util as u,json; print(json.dumps({n:bool(u.find_spec(n)) for n in ('PIL','numpy','cv2','soundfile','kokoro_onnx','yt_dlp','onnxruntime')}))"],
+                 30, lambda p: (all(json.loads(p.stdout).values()), p.stdout.strip()))
+    if "whisper_cli" in paths:
+        optional("whisper-cli executable", [paths["whisper_cli"], "--help"], 30,
+                 lambda p: ("usage" in (p.stdout + p.stderr).lower(), (p.stdout + p.stderr).splitlines()[:2]))
+    node = runtime_path(ROOT, cfg.get("paths", {}), "node")
+    if "hyperframes_cli" in paths and node:
+        def hf_checks(p):
+            doc = json.loads(p.stdout)
+            return bool(doc.get("ok")), {"version": doc.get("_meta", {}).get("version"), "checks": [
+                {k: x.get(k) for k in ("name", "ok", "detail")} for x in doc.get("checks", [])
+                if x.get("name") in ("whisper-cpp", "TTS (Kokoro)", "FFmpeg", "FFprobe", "Chrome", "Node.js", "Memory", "Disk")]}
+        optional("HyperFrames doctor", [node, paths["hyperframes_cli"], "doctor", "--json"], 100, hf_checks, hyperframes_environment())
     if shutil.which("nvidia-smi"):
-        p = run(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,utilization.gpu", "--format=csv,noheader"], timeout=15)
-        check("NVIDIA GPU", True, p.stdout.strip())
+        optional("NVIDIA GPU", ["nvidia-smi", "--query-gpu=name,memory.total,memory.free,utilization.gpu", "--format=csv,noheader"],
+                 15, lambda p: (True, p.stdout.strip()))
     else: check("NVIDIA GPU", False, "nvidia-smi no disponible; CPU sigue siendo compatible", required=False)
     emit({"framework": cfg.get("name"), "root": str(ROOT), "checks": checks, "ok": all(x["ok"] or not x.get("required", True) for x in checks)})
     if not all(x["ok"] or not x.get("required", True) for x in checks): raise SystemExit(2)
+
+
+def cmd_hyperframes_audit(args: argparse.Namespace) -> None:
+    """Use the already selected runtime; never install, execute creative providers, or update skills."""
+    pin = json.loads((ROOT/'models/manifest.json').read_text(encoding='utf-8'))['hyperframes']['version']
+    runtime = [configured('node'), configured('hyperframes_cli')]
+    env = hyperframes_environment()
+    version = run(runtime+['--version'], timeout=15, env=env, cwd=ROOT).stdout.strip()
+    help_text = run(runtime+['--help'], timeout=15, env=env, cwd=ROOT).stdout
+    advertised = set(re.findall(r'^\s{2,}([a-z][a-z-]+)\s{2,}\S', help_text, re.M))
+    commands = ('catalog','add','skills','doctor','check','lint','snapshot','compare','audio','diff','render')
+    report = {'version':version, 'installer_pin':pin, 'matches_pin':version == pin,
+              'commands':{name:name in advertised for name in commands}, 'dependencies':'not probed', 'skills':'not probed'}
+    if args.verify:
+        raw = json.loads(run(runtime+['doctor','--json'], timeout=100, env=env, cwd=ROOT).stdout)
+        report['dependencies'] = {'ok':bool(raw.get('ok')), 'checks':[
+            {'name':x['name'],'ok':bool(x.get('ok'))} for x in raw.get('checks', []) if x.get('name')]}
+    if args.skills_dir:
+        directory = Path(args.skills_dir).expanduser().resolve(strict=True)
+        if not directory.is_dir() or 'skills' not in advertised:
+            raise ValueError('Choose the exact standalone skills directory for this installed CLI.')
+        # Stale or missing skills may intentionally make the check return a nonzero exit.
+        proc = subprocess.run(runtime+['skills','check','--dir',str(directory),'--json'],
+                              cwd=ROOT, timeout=40, capture_output=True, encoding='utf-8', errors='replace', env=env, check=False)
+        try:
+            raw = json.loads(proc.stdout)
+        except ValueError as exc:
+            raise RuntimeError('No structured result from HyperFrames skills check; check the selected installation.') from exc
+        report['skills'] = {'ref':raw.get('ref'), 'summary':raw.get('summary'), 'exit':proc.returncode,
+                            'status':{s['name']:s['status'] for s in raw.get('skills',[])}, 'foreign_count':len(raw.get('foreign',[]))}
+    emit(report)
 
 
 def cmd_campaign(args: argparse.Namespace) -> None:
@@ -163,9 +177,15 @@ def cmd_campaign(args: argparse.Namespace) -> None:
     emit({"created": str(base), "files": ["campaign.json", "README.md"], "originals_modified": False})
 
 
+def folder_files(folder: Path, extensions=None, top_level=False) -> list[Path]:
+    if not folder.is_dir(): raise FileNotFoundError(f"No es una carpeta: {folder}")
+    paths = folder.glob("*") if top_level else folder.rglob("*")
+    return sorted(p for p in paths if p.is_file() and (extensions is None or p.suffix.lower() in extensions)
+                  and not any(part.startswith(".") for part in p.relative_to(folder).parts))
+
+
 def media_files(folder: Path) -> list[Path]:
-    if not folder.exists() or not folder.is_dir(): raise FileNotFoundError(f"No es una carpeta: {folder}")
-    return sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_EXTS and not any(part.startswith(".") for part in p.parts))
+    return folder_files(folder, MEDIA_EXTS)
 
 
 def cmd_inspect(args: argparse.Namespace) -> None:
@@ -173,7 +193,8 @@ def cmd_inspect(args: argparse.Namespace) -> None:
     cache = args.cache
     if cache:
         from studio_memory import connect, now
-    for p in media_files(folder):
+    extensions = {None: MEDIA_EXTS, 'video': VIDEO_EXTS, 'audio': AUDIO_EXTS, 'image': IMAGE_EXTS}[args.type]
+    for p in folder_files(folder, extensions, args.top_level):
         key = None
         if cache:
             with p.open('rb') as stream:
@@ -220,14 +241,47 @@ def cmd_collage(args: argparse.Namespace) -> None:
 def cmd_frames(args: argparse.Namespace) -> None:
     src = Path(args.video).resolve()
     if not src.is_file(): raise FileNotFoundError(f"No existe el vídeo: {src}")
+    if args.width < 2 or not (math.isfinite(args.fps) and args.fps > 0):
+        raise ValueError("Ancho y frecuencia de muestreo deben ser positivos.")
+    times = args.at
+    if args.samples is not None or times:
+        duration = float(ffprobe(src).get('format', {}).get('duration', 0))
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("No se pudo determinar la duración del medio para elegir tiempos.")
+        if args.samples is not None:
+            if not 1 <= args.samples <= 24:
+                raise ValueError("Escoge entre 1 y 24 muestras por vídeo.")
+            times = [duration * i / (args.samples + 1) for i in range(1, args.samples + 1)]
+        if len(times) > 24 or not all(0 <= t < duration for t in times):
+            raise ValueError("Usa hasta 24 tiempos válidos dentro del vídeo.")
     outdir = Path(args.output).resolve()
     if outdir.exists() and any(outdir.iterdir()) and not args.force: raise FileExistsError(f"Carpeta destino no vacía: {outdir}")
-    outdir.mkdir(parents=True, exist_ok=True)
-    pattern = outdir / "frame_%04d.jpg"
-    run([configured("ffmpeg", "ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", str(src), "-vf", f"fps={args.fps},scale='min({args.width},iw)':-2", "-q:v", "2", str(pattern)], timeout=args.timeout)
-    frames = sorted(outdir.glob("frame_*.jpg"))
-    if not frames: raise RuntimeError("FFmpeg terminó sin extraer fotogramas")
-    emit({"video": str(src), "output": str(outdir), "frames": len(frames), "fps_sampled": args.fps, "originals_modified": False})
+    outdir.parent.mkdir(parents=True, exist_ok=True)
+    base = [configured("ffmpeg"), "-nostdin", "-v", "error"]
+    scale = f"scale='min({args.width},iw)':-2"
+    with tempfile.TemporaryDirectory(prefix="acs-frames-", dir=outdir.parent) as tmp:
+        stage = Path(tmp)
+        if times:
+            for i, t in enumerate(times, 1):
+                out = stage / f"frame_{i:04d}.jpg"
+                run(base + ["-ss", f"{t:.6f}", "-i", str(src), "-frames:v", "1", "-vf", scale, "-q:v", "2", str(out)], timeout=args.timeout)
+                if not out.is_file(): raise RuntimeError(f"No se encontró imagen en {t:.3f} s")
+        else:
+            run(base + ["-i", str(src), "-vf", f"fps={args.fps},{scale}", "-q:v", "2", str(stage / "frame_%04d.jpg")], timeout=args.timeout)
+        frames = sorted(stage.glob("frame_*.jpg"))
+        if not frames: raise RuntimeError("FFmpeg terminó sin extraer fotogramas")
+        outdir.mkdir(exist_ok=True)
+        for frame in frames:
+            dest = outdir / frame.name
+            if dest.resolve() == src or (dest.exists() and dest.samefile(src)):
+                raise ValueError("El destino de los fotogramas coincide con el original.")
+            if args.force:
+                frame.replace(dest)
+            else:
+                with frame.open('rb') as inp, dest.open('xb') as out:
+                    shutil.copyfileobj(inp, out)
+    emit({"video": str(src), "output": str(outdir), "frames": len(frames), "fps_sampled": None if times else args.fps,
+          "samples": [{"file": p.name, "seek_s": round(t, 6)} for p, t in zip(frames, times or [])], "originals_modified": False})
 
 
 def image_measure(frame):
@@ -261,14 +315,19 @@ def cmd_quality(args: argparse.Namespace) -> None:
 
 def cmd_duplicates(args: argparse.Namespace) -> None:
     folder = Path(args.path).resolve(); by_hash: dict[str, list[str]] = {}
-    for p in folder.rglob("*"):
-        if not p.is_file() or any(part.startswith(".") for part in p.parts): continue
-        h = hashlib.sha256()
-        with p.open("rb") as f:
-            for block in iter(lambda: f.read(1024*1024), b""): h.update(block)
-        by_hash.setdefault(h.hexdigest(), []).append(str(p))
+    extensions = {None: None, 'video': VIDEO_EXTS, 'audio': AUDIO_EXTS, 'image': IMAGE_EXTS}[args.type]
+    files = folder_files(folder, extensions, args.top_level)
+    by_size: dict[int, list[Path]] = {}
+    for p in files:
+        by_size.setdefault(p.stat().st_size, []).append(p)
+    for peers in by_size.values():
+        if len(peers) < 2: continue  # Different sizes cannot be byte-identical.
+        for p in peers:
+            with p.open('rb') as f:
+                digest = hashlib.file_digest(f, 'sha256').hexdigest()
+            by_hash.setdefault(digest, []).append(str(p))
     groups = [{"sha256": h, "files": ps} for h, ps in by_hash.items() if len(ps) > 1]
-    emit({"folder": str(folder), "scanned": sum(len(v) for v in by_hash.values()), "duplicate_groups": groups, "deleted": False})
+    emit({"folder": str(folder), "scanned": len(files), "duplicate_groups": groups, "method": "byte-identical-only", "deleted": False})
 
 
 def cmd_select(args: argparse.Namespace) -> None:
@@ -331,28 +390,37 @@ def cmd_transcribe(args: argparse.Namespace) -> None:
     src=Path(args.input).resolve()
     if not src.is_file(): raise FileNotFoundError(f"No existe el medio: {src}")
     outdir=Path(args.output_dir).resolve(); outdir.mkdir(parents=True,exist_ok=True)
-    expected=[outdir/"transcript.json",outdir/f"{src.stem}.srt",outdir/f"{src.stem}.vtt"]
-    existing=[str(p) for p in expected if p.exists()]
-    if existing and not args.force: raise FileExistsError("Ya existen artefactos de transcripción: "+", ".join(existing))
-    cli=Path(configured("hyperframes_cli")); env=hyperframes_environment()
-    cmd=["node",str(cli),"transcribe",str(src),"--dir",str(outdir),"--engine","whisper","--model",args.model]
-    if args.language.lower() not in ("auto","detect"): cmd += ["--language",args.language]
-    cmd += ["--json"]
-    p=run(cmd,timeout=args.timeout,env=env)
-    json_candidates=[outdir/"transcript.json",outdir/"transcript"/"transcript.json"]
-    transcript=next((x for x in json_candidates if x.exists()),None)
-    if not transcript:
-        # If CLI JSON emitted structured output, retain it as an artifact without overwriting.
-        transcript=outdir/"transcribe-result.json"
-        if transcript.exists() and not args.force: raise FileExistsError(f"No se encontró transcript.json y ya existe {transcript}")
-        transcript.write_text(p.stdout or "{}",encoding="utf-8")
-    sidecars=[]
-    for ext in ("srt","vtt"):
-        target=outdir/f"{src.stem}.{ext}"
-        if target.exists() and not args.force: raise FileExistsError(f"El sidecar ya existe: {target}")
-        run(["node",str(cli),"transcribe",str(transcript),"--to",ext,"-o",str(target)],timeout=120,env=env)
-        sidecars.append(str(target))
-    emit({"input":str(src),"language":args.language,"engine":"whisper.cpp","model":args.model,"transcript_json":str(transcript),"captions":sidecars,"stdout_tail":(p.stdout or "")[-1200:]})
+    transcript = outdir / "transcript.json"
+    sidecars = [outdir / f"{src.stem}.{ext}" for ext in ("srt", "vtt")]
+    expected = [transcript, *sidecars]
+    if any(p.resolve() == src or (p.exists() and p.samefile(src)) for p in expected):
+        raise ValueError("El destino de la transcripción coincide con el original.")
+    existing = [str(p) for p in expected if p.exists() or p.is_symlink()]
+    if existing and not args.force: raise FileExistsError("Ya existen artefactos de transcripción: " + ", ".join(existing))
+    cli = configured("hyperframes_cli"); env = hyperframes_environment()
+    with tempfile.TemporaryDirectory(prefix="acs-transcribe-", dir=outdir) as tmp:
+        stage = Path(tmp)
+        cmd = [configured("node"), cli, "transcribe", str(src), "--dir", str(stage), "--engine", "whisper", "--model", args.model]
+        if args.language.lower() not in ("auto", "detect"): cmd += ["--language", args.language]
+        run(cmd + ["--json"], timeout=args.timeout, env=env)
+        candidates = [stage / "transcript.json", stage / "transcript" / "transcript.json"]
+        generated = next((x for x in candidates if x.is_file()), None)
+        if generated is None:
+            raise RuntimeError("HyperFrames no generó transcript.json; la salida de diagnóstico no es una transcripción.")
+        created = [generated]
+        for target in sidecars:
+            dst = stage / target.name
+            run([configured("node"), cli, "transcribe", str(generated), "--to", target.suffix[1:], "-o", str(dst)], timeout=120, env=env)
+            if not dst.is_file(): raise RuntimeError(f"HyperFrames no generó {target.name}.")
+            created.append(dst)
+        for src_artifact, target in zip(created, expected):
+            if args.force:
+                src_artifact.replace(target)
+            else:
+                with src_artifact.open("rb") as inp, target.open("xb") as out:
+                    shutil.copyfileobj(inp, out)
+    emit({"input": str(src), "language": args.language, "engine": "whisper.cpp", "model": args.model,
+          "transcript_json": str(transcript), "captions": [str(s) for s in sidecars]})
 
 
 def cmd_subtitles(args: argparse.Namespace) -> None:
@@ -366,7 +434,7 @@ def cmd_subtitles(args: argparse.Namespace) -> None:
         if ext not in ("srt","vtt"): raise ValueError("formatos admitidos: srt,vtt")
         out=outdir/f"{transcript.stem}.{ext}"
         if out.exists() and not args.force: raise FileExistsError(f"Ya existe: {out}")
-        run(["node",str(cli),"transcribe",str(transcript),"--to",ext,"-o",str(out)],timeout=120,env=env); outputs.append(str(out))
+        run([configured("node"),str(cli),"transcribe",str(transcript),"--to",ext,"-o",str(out)],timeout=120,env=env); outputs.append(str(out))
     emit({"transcript":str(transcript),"outputs":outputs})
 
 
@@ -440,7 +508,7 @@ def cmd_scriptcheck(args: argparse.Namespace) -> None:
 def cmd_mix(args: argparse.Namespace) -> None:
     voice=Path(args.voice).resolve(); bgm=Path(args.bgm).resolve(); out=make_output(Path(args.output),args.force)
     filt=f"[0:a]volume={args.voice_gain}[v];[1:a]volume={args.bgm_gain}[m];[v][m]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[a]"
-    run([configured("ffmpeg","ffmpeg"),"-hide_banner","-loglevel","error","-i",str(voice),"-i",str(bgm),"-filter_complex",filt,"-map","[a]","-c:a","aac","-b:a",args.bitrate,"-ar","48000",str(out)],timeout=args.timeout)
+    run([configured("ffmpeg"),"-hide_banner","-loglevel","error","-i",str(voice),"-i",str(bgm),"-filter_complex",filt,"-map","[a]","-c:a","aac","-b:a",args.bitrate,"-ar","48000",str(out)],timeout=args.timeout)
     emit({"output":str(out),"voice":audio_stats(voice),"background":audio_stats(bgm),"mix":ffprobe(out).get("format",{}),"originals_modified":False})
 
 
@@ -473,14 +541,14 @@ def cmd_render(args: argparse.Namespace) -> None:
     fallback = False
     with tempfile.TemporaryDirectory(prefix="acs-render-", dir=out.parent) as tmp:
         partial = Path(tmp) / "render.mp4"
-        cmd=["node",str(cli),"render",str(project),"--workers",str(workers),"--fps",str(args.fps),"--quality",args.quality,"--output",str(partial)]
+        cmd=[configured("node"),str(cli),"render",str(project),"--workers",str(workers),"--fps",str(args.fps),"--quality",args.quality,"--output",str(partial)]
         if args.resolution != 'native':
             cmd += ['--resolution',args.resolution]
         def attempt(flags):
             run(cmd+flags,cwd=project,timeout=args.timeout,env=env)
-            if not partial.is_file() or partial.stat().st_size<2048:
-                raise RuntimeError("Render no generó un MP4 válido")
-            return probe_summary(partial)
+            if not partial.is_file():
+                raise RuntimeError("El motor no generó el archivo de revisión.")
+            return validate_media(partial, args.timeout, render_output=True)
         try:
             summary = attempt(gpu)
         except RuntimeError as err:
@@ -494,35 +562,91 @@ def cmd_render(args: argparse.Namespace) -> None:
     emit({"project":str(project),"output":str(out),"bytes":out.stat().st_size,"cpu_fallback":fallback,"validation":summary})
 
 
-def probe_summary(path: Path) -> dict[str, Any]:
-    info=ffprobe(path); fmt=info.get("format",{}); streams=info.get("streams",[])
-    return {"duration_s":float(fmt.get("duration",0) or 0),"size_bytes":int(fmt.get("size",path.stat().st_size) or path.stat().st_size),"streams":[{k:s.get(k) for k in ("codec_type","codec_name","width","height","r_frame_rate","sample_rate","channels")} for s in streams]}
+def validate_media(path: Path, timeout: int, *, render_output=False) -> dict[str, Any]:
+    info = ffprobe(path)
+    fmt, streams = info.get('format', {}), info.get('streams', [])
+    video = next((s for s in streams if s.get('codec_type') == 'video' and not s.get('disposition', {}).get('attached_pic')), {})
+    audio = next((s for s in streams if s.get('codec_type') == 'audio'), {})
+
+    def number(value):
+        try:
+            x = float(value)
+            return x if math.isfinite(x) else None
+        except (ValueError, TypeError):
+            return None
+
+    def time_gap(key):
+        if not audio:
+            return None
+        v, a = number(video.get(key)), number(audio.get(key))
+        if v is None or a is None:
+            return None
+        if key == 'duration':
+            v += number(video.get('start_time')) or 0
+            a += number(audio.get('start_time')) or 0
+        return round(abs(v - a), 6)
+
+    duration = number(fmt.get('duration'))
+    checks = {'mp4_nonempty': 'mp4' in fmt.get('format_name', '').split(',') and path.stat().st_size > 0,
+              'h264': video.get('codec_name') == 'h264', 'aac': audio.get('codec_name') == 'aac',
+              'vertical': video.get('height', 0) > video.get('width', 0)}
+    start_gap, end_gap = time_gap('start_time'), time_gap('duration')
+    if render_output and (not checks['mp4_nonempty'] or not checks['h264'] or not duration or duration < 0
+                          or (audio and not checks['aac'])):
+        raise RuntimeError(f"El render no supera los controles técnicos: {checks}.")
+    # Stream boundaries are not lip-sync. A deliberate quiet tail is allowed; report it as a review cue.
+    warnings = ['Revisa el desfase de inicio/fin A/V; no demuestra un problema perceptivo.'] if any(
+        gap is not None and gap > .15 for gap in (start_gap, end_gap)) else []
+    run([configured('ffmpeg'), '-nostdin', '-v', 'error', '-xerror', '-i', str(path), '-f', 'null', '-'], timeout=timeout)
+    checks['decoded_by_ffmpeg'] = True
+    summary = {'duration_s': duration, 'size_bytes': path.stat().st_size,
+               'streams': [{k: s.get(k) for k in ('codec_type','codec_name','width','height','r_frame_rate','sample_rate','channels')}
+                           for s in streams]}
+    return {'checks': checks, 'probe': summary, 'audio_present': bool(audio),
+            'av_start_gap_s': start_gap, 'av_end_gap_s': end_gap, 'warnings': warnings, 'perceptual_review': 'pending'}
 
 
 def cmd_validate(args: argparse.Namespace) -> None:
-    path=Path(args.video).resolve()
-    if not path.is_file(): raise FileNotFoundError(f"No existe el MP4: {path}")
-    summary=probe_summary(path)
-    run([configured("ffmpeg","ffmpeg"),"-hide_banner","-v","error","-xerror","-i",str(path),"-f","null","-"],timeout=args.timeout)
-    streams=summary["streams"]; v=next((s for s in streams if s.get("codec_type")=="video"),{}); a=next((s for s in streams if s.get("codec_type")=="audio"),{})
-    checks={"mp4_nonempty":path.stat().st_size>0,"h264":v.get("codec_name")=="h264","aac":a.get("codec_name")=="aac","vertical":v.get("height",0)>v.get("width",0),"decoded_by_ffmpeg":True}
-    if args.strict and not all(checks.values()): raise RuntimeError(f"Validación incompleta: {checks}; {summary}")
-    emit({"video":str(path),"checks":checks,"probe":summary})
+    path = Path(args.video).resolve(strict=True)
+    report = validate_media(path, args.timeout)
+    if args.strict and not all(report['checks'].values()):
+        raise RuntimeError(f"Validación incompleta: {report['checks']}")
+    emit({'video': str(path), **report})
 
 
 def build_parser() -> argparse.ArgumentParser:
     p=argparse.ArgumentParser(prog="av.py",description="Herramientas audiovisuales locales y no destructivas")
     sub=p.add_subparsers(dest="command",required=True)
     x=sub.add_parser("doctor",help="diagnóstico de rutas, versiones, modelos y HyperFrames"); x.set_defaults(func=cmd_doctor)
+    x=sub.add_parser('hyperframes-audit', help='comprobar la CLI existente y, opcionalmente, las skills oficiales')
+    x.add_argument('--verify', action='store_true', help='ejecutar doctor del mismo entorno')
+    x.add_argument('--skills-dir', type=Path, help='skills autónomas del anfitrión; no usar para bundles de plugins')
+    x.set_defaults(func=cmd_hyperframes_audit)
     x=sub.add_parser("campaign",help="crear una campaña de marca aislada"); x.add_argument("--brand",required=True); x.add_argument("--name",required=True); x.set_defaults(func=cmd_campaign)
     x=sub.add_parser("inspect",help="inventario de imágenes, vídeos y audio"); x.add_argument("path"); x.add_argument('--cache',action='store_true',help='guardar metadatos por hash sin rutas en SQLite local'); x.set_defaults(func=cmd_inspect)
+    x.add_argument('--type', choices=('video','audio','image')); x.add_argument('--top-level', action='store_true')
     x=sub.add_parser("collage",help="contact sheet de imágenes"); x.add_argument("path"); x.add_argument("--output",required=True); x.add_argument("--columns",type=int,default=4); x.add_argument("--cell-width",type=int,default=360); x.add_argument("--cell-height",type=int,default=240); x.add_argument("--background",default="#20242b"); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_collage)
-    x=sub.add_parser("frames",help="extraer fotogramas con FFmpeg"); x.add_argument("video"); x.add_argument("--output",required=True); x.add_argument("--fps",type=float,default=1); x.add_argument("--width",type=int,default=720); x.add_argument("--timeout",type=int,default=180); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_frames)
+    x=sub.add_parser("frames",help="extraer fotogramas con FFmpeg"); x.add_argument("video"); x.add_argument("--output",required=True); x.add_argument("--width",type=int,default=720); x.add_argument("--timeout",type=int,default=180); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_frames)
+    sample=x.add_mutually_exclusive_group(); sample.add_argument('--fps',type=float,default=1); sample.add_argument('--samples',type=int,help='muestras distribuidas a lo largo del vídeo'); sample.add_argument('--at',action='append',type=float,help='segundos de origen (repetible)')
     x=sub.add_parser("quality",help="medir desenfoque y exposición"); x.add_argument("path"); x.add_argument("--interval",type=float,default=1.0); x.set_defaults(func=cmd_quality)
     x=sub.add_parser("duplicates",help="encontrar duplicados SHA-256 sin borrar"); x.add_argument("path"); x.set_defaults(func=cmd_duplicates)
+    x.add_argument('--type', choices=('video','audio','image')); x.add_argument('--top-level', action='store_true')
     x=sub.add_parser("select",help="clasificar medios para revisión manual"); x.add_argument("path"); x.add_argument("--output",required=True); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_select)
     x=sub.add_parser("voice",help="generar voz española local con Kokoro ONNX"); x.add_argument("--text"); x.add_argument("--text-file"); x.add_argument("--voice",required=True,choices=["ef_dora","em_alex","em_santa"]); x.add_argument("--output",required=True); x.add_argument("--speed",type=float,default=1.0); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_voice)
     x=sub.add_parser("transcribe",help="transcribir a JSON, SRT y VTT con HyperFrames/whisper.cpp"); x.add_argument("input"); x.add_argument("--output-dir",required=True); x.add_argument("--model",default="small"); x.add_argument("--language",default="es",help="es o auto para detección Whisper"); x.add_argument("--timeout",type=int,default=1800); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_transcribe)
+    x=sub.add_parser("cut-plan", help="proponer cortes de muletillas o intervalos manuales sin editar el vídeo")
+    x.add_argument("video", type=Path)
+    x.add_argument("--transcript", type=Path, help="transcript.json por palabra del vídeo original")
+    x.add_argument("--cut", action="append", default=[], metavar="INICIO:FIN", help="intervalo manual en segundos (repetible)")
+    x.add_argument("--fps", type=int, choices=av_cuts.FPS_CHOICES, default=30, help="cuadrícula de salida (por defecto 30)")
+    x.add_argument("--output", type=Path, required=True)
+    x.set_defaults(func=lambda args: emit(av_cuts.plan(args, ffprobe)))
+    x=sub.add_parser("cut-render", help="aplicar un plan revisado con cortes sincronizados de imagen y audio")
+    x.add_argument("video", type=Path)
+    x.add_argument("--reviewed-plan", type=Path, required=True, help="plan de cortes que ya escuchaste y revisaste")
+    x.add_argument("--output", type=Path, required=True)
+    x.add_argument("--timeout", type=int, default=900)
+    x.set_defaults(func=lambda args: emit(av_cuts.render(args, ffprobe, run, configured("ffmpeg"))))
     x=sub.add_parser("subtitles",help="exportar SRT/VTT desde JSON de HyperFrames"); x.add_argument("transcript"); x.add_argument("--output-dir",required=True); x.add_argument("--formats",default="srt,vtt"); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_subtitles)
     x=sub.add_parser("caption-scene",help="crear subcomposición de cues temporizados desde JSON word-level"); x.add_argument("transcript"); x.add_argument("--project",required=True); x.add_argument("--filename",default="captions.html"); x.add_argument("--width",type=int,default=1080); x.add_argument("--height",type=int,default=1920); x.add_argument("--top",type=int,default=1040); x.add_argument("--max-words",type=int,default=5); x.add_argument("--pause-threshold",type=float,default=0.15); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_caption_scene)
     x=sub.add_parser("script-check",help="comparar guion esperado con transcripción ASR"); x.add_argument("expected"); x.add_argument("transcript"); x.set_defaults(func=cmd_scriptcheck)
@@ -539,7 +663,7 @@ def main() -> int:
         args=build_parser().parse_args()
         if getattr(args,"text",None) is None and getattr(args,"text_file",None) is None and args.command=="voice": raise ValueError("Indica --text o --text-file")
         args.func(args); return 0
-    except (OSError,ValueError,RuntimeError,FileNotFoundError) as e:
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as e:
         print(f"ERROR: {e}",file=sys.stderr); return 2
 
 if __name__=="__main__": raise SystemExit(main())

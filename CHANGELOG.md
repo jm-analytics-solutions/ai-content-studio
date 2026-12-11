@@ -2,6 +2,16 @@
 
 All notable changes to AI Content Studio. This project follows [semantic versioning](https://semver.org/) as far as an alpha allows. Dates are ISO.
 
+## [0.3.0-alpha] — unpublished candidate
+
+- One adaptive production workflow, with visual capability checks in Pi and scoped, same-provider model selection when catalog rates and context permit. No secondary paid inference or model downloads.
+- Common local runtime resolution; bounded frame samples and exact duplicate grouping; reviewed filler/manual cuts keep audio and video on a shared timeline.
+- Optional source-based storyboard bound to the existing script revision. Campaign exports require successful local decoding; technical verification and perceptual review are reported separately.
+- Research freshness checks use UTC in rehearsals. Local tests distinguish an unavailable pinned optional MCP SDK from a failed roundtrip. No changes to private memory schema, consent or approval count.
+- Managed project layouts reuse existing folders; current proposal/preview/final stay visible while exact approved outputs and older revisions are recoverable. Drafts never move or edit originals. Older explicit-output workflows still work.
+- Optional HyperFrames integrity/runtime audit and Registry First workflow. Installers share the same framework pin and reuse compatible existing installations; they do not upgrade per project.
+- See [candidate review](docs/candidate-0.3.md) for measurements, limits and release checks.
+
 ## [0.2.0-alpha] — 2026-12-11
 
 First public pre-release. Adds an agent-plugin layer on top of the v0.1 engine.

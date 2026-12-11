@@ -95,8 +95,10 @@ def main(modules):
             config.setdefault('paths', {})[key] = detected
     if 'hyperframes' in modules:
         paths = config.setdefault('paths', {})
-        paths.setdefault('hyperframes_cache', '.runtime/hyperframes-cache')
-        paths.setdefault('hyperframes_cli', '.runtime/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs')
+        detected = os.environ.get('ACS_DETECTED_HYPERFRAMES_CLI')
+        if not detected or 'transcription' in modules:
+            paths.setdefault('hyperframes_cache', '.runtime/hyperframes-cache')
+        paths.setdefault('hyperframes_cli', detected or '.runtime/hyperframes/node_modules/hyperframes/bin/hyperframes.mjs')
     if 'transcription' in modules:
         config.setdefault('paths', {}).setdefault('whisper_cli', w['executable_relative_path'])
     local.parent.mkdir(exist_ok=True)

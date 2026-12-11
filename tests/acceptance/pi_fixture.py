@@ -7,7 +7,7 @@ import argparse
 import asyncio
 import contextlib
 import http.server
-import importlib.util
+import importlib.metadata
 import json
 import os
 import queue
@@ -30,6 +30,9 @@ PROMPTS = [
     'Crea otro vídeo para mi marca.',
     'Quiero activar el aprendizaje local de AI Content Studio, sin compartir recuerdos aún.',
     'Acepto compartir extractos pertinentes con el modelo del anfitrión.',
+    'Analiza los fotogramas de este vídeo adjuntos.',
+    'Analiza visualmente los fotogramas del vídeo local.',
+    'Analiza los fotogramas de este vídeo adjuntos.',
 ]
 ANSWERS = [
     'Navidad, Reyes y San Valentín: oportunidades distintas; verificar calendario y plazos reales de entrega.',
@@ -41,7 +44,12 @@ ANSWERS = [
     'Recuperada la preferencia de transiciones suaves para la marca; logo pequeño no se impone como regla.',
     'Consentimiento de aprendizaje local probado.',
     'Consentimiento separado para contexto probado.',
+    'Modelo de visión seleccionado antes del adjunto.',
+    'Capacidad visual comprobada antes de leer fotogramas.',
+    'La selección restringida no cambia de modelo.',
 ]
+# Synthetic 24x24 green square; the endpoint asserts routing, not image reasoning.
+PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAHklEQVR4nGNg+M9AHTRq0KhBowaNGjRq0KhBA28QAMbdPd+iAqX8AAAAAElFTkSuQmCC'
 
 
 def run(root, pi):
@@ -52,7 +60,7 @@ def run(root, pi):
         env.update(HOME=str(base),USERPROFILE=str(base),PI_CODING_AGENT_DIR=str(agent),PI_OFFLINE='1',
                    ACS_DATA_HOME=str(base/'private'),NO_PROXY='127.0.0.1,localhost')
         counts=[]
-        skill_paths=['studio-research','studio-research','studio-production','studio-production',None,'studio-personalization',None,None,None]
+        skill_paths=['studio-research','studio-research','studio-production','studio-production',None,'studio-personalization',None,None,None,None,None,None]
         state={'index':-1,'received':False,'memory':False,'dialog':False}
         loaded=set()
 
@@ -63,7 +71,9 @@ def run(root, pi):
                 request=json.loads(raw); i=state['index']; state['received']=True
                 names={t.get('function',{}).get('name') for t in request.get('tools',[])}
                 messages=request.get('messages',[]); last=messages[-1]
-                counts.append({'turn':i+1,'request_bytes':len(raw),'system_chars':sum(len(str(m.get('content',''))) for m in messages if m.get('role')=='system')})
+                counts.append({'turn':i+1,'request_bytes':len(raw),'model':request['model'],
+                               'images':sum(isinstance(m.get('content'),list) and sum(x.get('type')=='image_url' for x in m['content']) for m in messages),
+                               'system_chars':sum(len(str(m.get('content',''))) for m in messages if m.get('role')=='system')})
                 info=None
                 if last['role'] != 'tool':
                     if skill_paths[i] and skill_paths[i] not in loaded and 'read' in names:
@@ -72,6 +82,8 @@ def run(root, pi):
                         info=('acs_confirm',{'action':'approve-script','brand':'demo','campaign':'valentin','revision':1})
                     if i==6 and 'acs_recall' in names:
                         info=('acs_recall',{'query':'transitions'})
+                    if i==10 and 'acs_vision' in names:
+                        info=('acs_vision',{})
                     if i in (7,8) and 'acs_confirm' in names:
                         info=('acs_confirm',{'action':'learning' if i==7 else 'context'})
                 if i==6 and last['role']=='tool' and 'soft' in str(last): state['memory']=True
@@ -93,8 +105,11 @@ def run(root, pi):
         with http.server.ThreadingHTTPServer(('127.0.0.1',0),Endpoint) as endpoint:
             worker=threading.Thread(target=endpoint.serve_forever,daemon=True); worker.start()
             try:
+                text_model = {'id':'fixture','name':'Fixture','input':['text'],'contextWindow':32000,'maxTokens':1000}
+                vision_model = dict(text_model, id='vision', name='Vision', input=['text','image'])
+                costly = dict(vision_model, id='expensive', name='Expensive', cost={'input':10,'output':10,'cacheRead':0,'cacheWrite':0})
                 cfg={'providers':{'acs-fixture':{'baseUrl':f'http://127.0.0.1:{endpoint.server_port}/v1','apiKey':'fixture-only',
-                      'api':'openai-completions','models':[{'id':'fixture','name':'Fixture','input':['text'],'contextWindow':32000,'maxTokens':1000}]}}}
+                      'api':'openai-completions','models':[text_model,costly,vision_model]}}}
                 (agent/'models.json').write_text(json.dumps(cfg),encoding='utf-8')
                 subprocess.run([sys.executable,str(root/'scripts/plugin_setup.py'),'--host','pi','--apply'],cwd=root,env=env,check=True,timeout=60,stdout=subprocess.DEVNULL)
                 for args in (['brand','set','demo','--name','Demo Studio','--market','ES'],):
@@ -102,9 +117,10 @@ def run(root, pi):
                 project=base/'composition'; project.mkdir(); (project/'index.html').write_text('<html><title>Synthetic fixture</title></html>')
                 script=base/'script.txt'; script.write_text('Opening photo, product detail, final call to action.')
                 subprocess.run([sys.executable,str(root/'tools/acs.py'),'studio','campaign','draft','demo','valentin','--script-file',str(script),'--project',str(project)],cwd=root,env=env,check=True,timeout=15,stdout=subprocess.DEVNULL)
-                for seq in ((7,8),range(0,6),range(6,7)):
+                for seq in ((7,8),range(0,6),range(6,7),(9,),(10,),(11,)):
+                    restrictions = ['--models','acs-fixture/fixture,acs-fixture/expensive'] if seq==(11,) else []
                     p=subprocess.Popen([pi,'--offline','--mode','rpc','--no-session','--no-context-files','--no-mcp','--model','acs-fixture/fixture',
-                                        '--tools','read,acs_confirm,acs_recall'],cwd=base,env=env,
+                                        '--tools','read,acs_confirm,acs_recall,acs_vision',*restrictions],cwd=base,env=env,
                                        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',errors='replace')
                     q=queue.Queue()
                     def reader(stream,out):
@@ -115,7 +131,10 @@ def run(root, pi):
                     def send(item,proc=p): proc.stdin.write(json.dumps(item)+'\n');proc.stdin.flush()
                     try:
                         for i in seq:
-                            state['index']=i; sent=time.monotonic(); send({'type':'prompt','message':PROMPTS[i]}); answered=False
+                            state['index']=i; sent=time.monotonic(); answered=False
+                            request={'type':'prompt','message':PROMPTS[i]}
+                            if i in (9,11): request['images']=[{'type':'image','data':PIXEL,'mimeType':'image/png'}]
+                            send(request)
                             while time.monotonic()-sent<35:
                                 item=q.get(timeout=12)
                                 if item.get('type')=='response' and item.get('command')=='prompt' and not item.get('success'):
@@ -137,10 +156,18 @@ def run(root, pi):
                         try: p.wait(timeout=3)
                         except subprocess.TimeoutExpired: p.kill();p.wait()
                 assert state['received'] and state['memory'] and state['dialog'], state
+                assert all(x['model']=='fixture' for x in counts if x['turn']<=9)
+                assert [(x['model'],x['images']) for x in counts if x['turn']==10]==[('vision',1)], counts
+                assert [x['model'] for x in counts if x['turn']==11]==['fixture','vision'], counts
+                assert [x['model'] for x in counts if x['turn']==12]==['fixture'], counts
                 check=json.loads(subprocess.check_output([sys.executable,str(root/'tools/acs.py'),'studio','campaign','status','demo','valentin'],env=env,encoding='utf-8',timeout=15))
                 assert check['brief_approved'] and not check['final_approved']
                 shared=None
-                if importlib.util.find_spec('mcp'):
+                pin = (root/'requirements-mcp.txt').read_text(encoding='utf-8').strip().split('==')[-1]
+                sdk_installed = False
+                with contextlib.suppress(importlib.metadata.PackageNotFoundError):
+                    sdk_installed = importlib.metadata.version('mcp') == pin
+                if sdk_installed:
                     from mcp import ClientSession, StdioServerParameters
                     from mcp.client.stdio import stdio_client
                     async def cross_client():
@@ -152,7 +179,8 @@ def run(root, pi):
                     shared=asyncio.run(asyncio.wait_for(cross_client(),15));assert shared
                 result={'fixture_not_llm':True,'native_pi_turns':7,'native_consent_turns':2,'new_session_recalled_soft':True,
                         'shared_with_separate_mcp_client':shared,
-                        'native_approval_dialog_test_response':True,'paid_model_calls':0,'skills_loaded_once':sorted(loaded),'loopback_requests':counts}
+                        'native_approval_dialog_test_response':True,'paid_model_calls':0,'skills_loaded_once':sorted(loaded),
+                        'native_vision_routing':True,'loopback_requests':counts}
                 print(json.dumps(result,indent=2))
             finally:
                 endpoint.shutdown();worker.join(timeout=3)
