@@ -46,7 +46,7 @@ class PortableCliTests(unittest.TestCase):
             self.assertFalse((root / ".local").exists())
 
     def test_private_profile_and_campaign_paths_are_ignored(self):
-        ignored = ["config.local.json", "brands/notion-sources.json", "brands/example/brand.json", "campaigns/example/campaign/campaign.json"]
+        ignored = ["config.local.json", "brands/private-sources.json", "brands/example/brand.json", "campaigns/example/campaign/campaign.json"]
         for path in ignored:
             result = subprocess.run(["git", "check-ignore", "--quiet", path], cwd=ROOT, check=False)
             self.assertEqual(result.returncode, 0, f"Expected Git to ignore {path}")
