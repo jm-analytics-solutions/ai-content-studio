@@ -12,7 +12,7 @@ opencv-python-headless==5.1.0.95
 packaging==26.4
 phonemizer==3.6.0
 pillow==13.0.0
-pip==26.2.0
+pip==26.3
 protobuf==7.37.0
 pycparser==3.12
 soundfile==0.14.0
