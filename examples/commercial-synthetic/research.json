@@ -1,0 +1,27 @@
+{
+  "question": "Which date and product angle could a fictional home-gift studio test in Spain?",
+  "market": "ES",
+  "as_of": "2026-12-11",
+  "profile": "eco",
+  "findings": [
+    {
+      "kind": "primary",
+      "claim": "The Spanish BOE lists Natividad del Señor on 25 December in the 2026 labour calendar.",
+      "source": "https://www.boe.es/buscar/doc.php?id=BOE-A-2025-21667",
+      "observed": "2026-12-11",
+      "limitation": "This is a calendar fact, not a shipping deadline, sales prediction or measure of interest."
+    },
+    {
+      "kind": "primary",
+      "claim": "The Spanish IKEA product page identifies the IKEA 365+ clear-glass mug, article 10279723, as 24 cl.",
+      "source": "https://www.ikea.com/es/es/p/ikea-365-taza-vidrio-incoloro-10279723/",
+      "observed": "2026-12-11",
+      "limitation": "One model establishes a specification only; it does not establish a typical size, price or demand."
+    },
+    {
+      "kind": "hypothesis",
+      "claim": "A short opening that shows scale before the illustration reveal may improve early retention.",
+      "limitation": "Needs a comparable two-variant test; do not infer incremental sales."
+    }
+  ]
+}

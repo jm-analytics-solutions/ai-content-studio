@@ -1,0 +1,36 @@
+{
+  "balanced": {
+    "description": "Default safe profile; favors reproducibility and low concurrent resource use.",
+    "workers": 1,
+    "cpu_threads": "min(4, logical_cpu_count)",
+    "browser_gpu": false,
+    "nvenc": false,
+    "max_parallel_jobs": 1
+  },
+  "low_resource": {
+    "description": "For low-memory laptops or when foreground apps need resources.",
+    "workers": 1,
+    "cpu_threads": "min(2, logical_cpu_count)",
+    "browser_gpu": false,
+    "nvenc": false,
+    "max_parallel_jobs": 1,
+    "recommendation": "Use lower preview resolution; avoid simultaneous ASR/TTS/render jobs."
+  },
+  "advanced": {
+    "description": "64 GiB or more, at least 8 physical cores, and a fast CPU probe; opt in to parallel jobs per project.",
+    "workers": 2,
+    "cpu_threads": "min(8, logical_cpu_count)",
+    "browser_gpu": false,
+    "nvenc": false,
+    "max_parallel_jobs": 2
+  },
+  "gpu_experimental": {
+    "description": "Opt-in only after a real browser/GPU encoder test succeeds on this machine.",
+    "workers": 1,
+    "cpu_threads": "min(4, logical_cpu_count)",
+    "browser_gpu": true,
+    "nvenc": true,
+    "max_parallel_jobs": 1,
+    "recommendation": "Hardware encoding is never assumed; run benchmark --gpu on the target machine first."
+  }
+}

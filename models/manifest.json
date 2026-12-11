@@ -1,0 +1,37 @@
+{
+  "whisper_cpp": {
+    "repository": "https://github.com/ggml-org/whisper.cpp",
+    "release_asset_tag": "b5907",
+    "release_asset": "whisper-bin-x64.zip",
+    "release_asset_sha256": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+    "whisper_cli_version_reported": "1.9.6",
+    "executable_relative_path": "bin/whisper/Release/whisper-cli.exe",
+    "model": "small multilingual ggml-small.bin",
+    "model_source": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin",
+    "model_relative_cache_path": "<user-cache>/hyperframes/whisper/models/ggml-small.bin",
+    "model_bytes": 487601967,
+    "model_sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    "license": "MIT"
+  },
+  "kokoro_onnx": {
+    "repository": "https://github.com/thewh1teagle/kokoro-onnx",
+    "package_version": "0.6.1",
+    "model_release_tag": "model-files-v1.1",
+    "onnx_model": "kokoro-v1.0.int8.onnx",
+    "onnx_sha256": "ae315a79b623f244700e4afb9246c46a26066782e049ba174bf3ba433970ee9c",
+    "voice_pack": "voices-v1.0.bin",
+    "voice_pack_sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+    "relative_path": "models/kokoro/",
+    "language": "Spanish (es)",
+    "voices_tested": ["ef_dora", "em_alex", "em_santa"],
+    "model_license": "Apache-2.0",
+    "code_license": "MIT",
+    "inference_provider": "CPUExecutionProvider; no CUDA/DirectML packages required"
+  },
+  "license_handling": {
+    "phonemizer": "GPLv3 runtime dependency of Kokoro ONNX; if distributing the runtime/framework, review applicable obligations. Do not embed runtime in media exports.",
+    "third_party_music_or_stock": "None used in local integration tests.",
+    "generated_test_tone": "Synthetic sine wave; not a licensed music track.",
+    "gsap": "3.15.0 only in the integration fixture; GreenSock Standard License notice remains with that fixture."
+  }
+}

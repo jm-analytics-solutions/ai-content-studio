@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Unit tests & smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@49933952845d0718955b9d3426c3364a30bd8b1f # v4
+        with:
+          node-version: '22'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg --yes --no-progress
+      - name: Install optional MCP SDK (pinned)
+        run: python -m pip install -r requirements-mcp.txt
+      - name: Manifest validation
+        run: |
+          python - <<'EOF'
+          import json, urllib.request
+          schemas = {}
+          for name in ('plugin', 'mcp'):
+              with urllib.request.urlopen(f'https://agent-plugins.org/schemas/1.0.0/{name}.schema.json', timeout=30) as r:
+                  schemas[name] = json.load(r)
+          try:
+              from jsonschema import Draft202012Validator
+          except ImportError:
+              print('jsonschema unavailable; structural check only')
+              schemas = None
+          for name in ('plugin', 'mcp'):
+              doc = json.load(open(f'{name}.json'))
+              if schemas:
+                  Draft202012Validator(schemas[name]).validate(doc)
+              assert doc.get('name') or doc.get('mcpServers')
+          print('manifest validation OK')
+          EOF
+      - name: CPU encode benchmark (require CPU fallback)
+        run: python tools/acs.py --json benchmark --require-cpu
+      - name: Unit tests
+        run: python -m unittest discover -s tests/unit -v
+      - name: Windows install smoke (idempotent double run)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmd /d /c Instalar.cmd -Modules media -NoWinget
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmd /d /c Instalar.cmd -Modules media -NoWinget
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmd /d /c Diagnosticar.cmd demo --output synthetic-ci.mp4
+          exit $LASTEXITCODE
+
+  security:
+    name: Security & dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: pip-audit (runtime requirements)
+        run: |
+          python -m pip install pip-audit
+          pip-audit -r requirements.txt -r requirements-mcp.txt --strict
+      - name: Bandit (Python security scan)
+        run: |
+          python -m pip install bandit
+          bandit -q -r tools scripts hooks -ll
+      - name: npm audit (no runtime dependencies expected)
+        run: |
+          npm install --package-lock-only --no-audit --no-fund
+          npm audit --omit=dev || ([ "$(npm audit --omit=dev --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["metadata"]["vulnerabilities"]["total"])')" = "0" ] && echo "0 vulnerabilities" || exit 1)
+
+  gitleaks:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@ff98106e4c48b0285d5a49b1b5adeb6d3311b4a2 # v8
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  package:
+    name: Distribution archive integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - name: Build archive and verify extraction
+        run: |
+          git archive --format=zip --prefix=ai-content-studio/ -o dist.zip HEAD
+          python - <<'EOF'
+          import zipfile, hashlib, pathlib
+          with zipfile.ZipFile('dist.zip') as z:
+              names = [n for n in z.namelist() if not n.endswith('/')]
+              z.extractall('verify')
+          print('files:', len(names))
+          banned = ('.sqlite3', '.onnx', '.mp4', '.wav', '.exe', '.bin', '.zip', '.venv', 'node_modules')
+          bad = [n for n in names if any(b in n for b in banned)]
+          assert not bad, bad
+          root = pathlib.Path('verify/ai-content-studio')
+          assert (root / 'LICENSE').is_file() and (root / 'README.md').is_file()
+          print('sha256:', hashlib.sha256(pathlib.Path('dist.zip').read_bytes()).hexdigest())
+          EOF

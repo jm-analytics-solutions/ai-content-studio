@@ -1,0 +1,13 @@
+{
+  "name": "acs-local",
+  "owner": {
+    "name": "AI Content Studio"
+  },
+  "plugins": [
+    {
+      "name": "ai-content-studio",
+      "source": "./",
+      "description": "Local-first commercial research, brand memory and approved audiovisual production."
+    }
+  ]
+}

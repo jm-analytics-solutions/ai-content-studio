@@ -1,0 +1,14 @@
+{
+  "id": "notion",
+  "kind": "external-mcp-provider",
+  "optional": true,
+  "enabled_by_default": false,
+  "auth": "managed by the host agent; never stored here",
+  "policy": {
+    "mode": "optional evidence source; local brand profile is the source of truth",
+    "never_required_for_install_or_operation": true,
+    "deny_all_mutations": true,
+    "never_write_original_source_pages": true
+  },
+  "integration_contract": "The framework never asks users to create accounts, workspaces or catalogs. If the user already has an authorized connection and requests it, fetched pages are read-only evidence with source and date, recorded into the ignored local profile. Credentials and page identifiers remain private to the host."
+}

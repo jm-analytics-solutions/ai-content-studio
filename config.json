@@ -1,0 +1,45 @@
+{
+  "name": "AI Content Studio",
+  "version": "0.2.0-alpha",
+  "compatibility_aliases": ["AV-Framework"],
+  "paths": {
+    "ffmpeg": "ffmpeg",
+    "ffprobe": "ffprobe",
+    "python": "",
+    "whisper_cli": "",
+    "hyperframes_cli": "",
+    "hyperframes_cache": ""
+  },
+  "transcription": {
+    "model": "small",
+    "default_language": "es",
+    "outputs": ["json", "srt", "vtt"]
+  },
+  "tts": {
+    "model": "optional-local-kokoro",
+    "language": "es",
+    "candidate_voices": [],
+    "listen_before_approval": true
+  },
+  "render": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "workers": 1,
+    "video_codec": "H.264",
+    "audio_codec": "AAC",
+    "browser_gpu": false,
+    "nvenc": false
+  },
+  "performance_profile": "balanced",
+  "providers": {
+    "vidiq": {"enabled": false, "require_per_operation_approval": true},
+    "notion": {"enabled": false, "read_only": true}
+  },
+  "safety": {
+    "never_overwrite_originals": true,
+    "never_publish_automatically": true,
+    "require_human_voice_review": true,
+    "brand_assets_must_not_cross": true
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs",
+              "claude"
+            ],
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

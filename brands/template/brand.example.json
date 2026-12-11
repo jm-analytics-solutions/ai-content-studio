@@ -1,0 +1,10 @@
+{
+  "brand_id": "replace-with-local-slug",
+  "display_name": "",
+  "provenance": {"source": "local", "reference": null, "reviewed_at": null},
+  "identity": {"promise": null, "audience": null, "tone": [], "colors": {}, "typography": {}, "logos": []},
+  "content_rules": [],
+  "assets": {"logos": [], "fonts": [], "music": [], "voice": [], "approved_media": []},
+  "unknowns": [],
+  "auto_publish": false
+}

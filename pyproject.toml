@@ -1,0 +1,20 @@
+[tool.ruff]
+line-length = 132
+target-version = "py313"
+
+[tool.ruff.lint]
+# Keep the project lean: correctness, imports, modernization, simplicity, bugbear.
+select = ["E4", "E9", "F", "I", "B", "UP", "SIM", "C4", "PLW", "RUF"]
+ignore = [
+  # CLI/user-input validation raises ValueError by design across tools and tests.
+  "TRY004",
+  # Spanish prose in messages intentionally uses typographic dashes/quotes.
+  "RUF001", "RUF002", "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# sys.path bootstrap before tool imports is deliberate in these entry points.
+"scripts/plugin_setup.py" = ["E402"]
+"tests/*" = ["E402"]
+# Acceptance helpers intentionally contain long inline fixtures.
+"tests/acceptance/*" = ["E501"]

@@ -1,0 +1,76 @@
+{
+  "id": "vidiq",
+  "kind": "external-mcp-provider",
+  "optional": true,
+  "enabled_by_default": false,
+  "auth": "managed by the host agent; never stored here",
+  "policy": {
+    "mode": "read-only research by default",
+    "paid_calls_require_per_operation_user_approval": true,
+    "deny_publish_write_schedule_delete_account_connect_disconnect_reply": true,
+    "allow_tools": [
+      "vidiq_balance",
+      "vidiq_keyword_research",
+      "vidiq_youtube_search",
+      "vidiq_trending_videos",
+      "vidiq_outliers",
+      "vidiq_similar_channels",
+      "vidiq_channel_search",
+      "vidiq_tiktok_trending_sound_search",
+      "vidiq_tiktok_profile",
+      "vidiq_tiktok_profile_videos",
+      "vidiq_ig_profile",
+      "vidiq_ig_profile_reels",
+      "vidiq_instagram_tiktok_outlier_search",
+      "vidiq_instagram_account_discovery",
+      "vidiq_tiktok_account_discovery",
+      "vidiq_video_watch",
+      "vidiq_watch_shortform_content",
+      "vidiq_get_images",
+      "vidiq_voiceover_list_voices",
+      "vidiq_sound_effect_search",
+      "vidiq_generation_models_list",
+      "vidiq_media_file_info"
+    ],
+    "paid_generation_tools_require_explicit_approval": [
+      "vidiq_image_generate",
+      "vidiq_generate_thumbnail",
+      "vidiq_voiceover_generate",
+      "vidiq_generate_music",
+      "vidiq_audio_generate",
+      "vidiq_sound_effect_generate",
+      "vidiq_generate_clips",
+      "vidiq_generate_video",
+      "vidiq_motion_graphics",
+      "vidiq_voiceover_clone",
+      "vidiq_media_upscale",
+      "vidiq_compose"
+    ],
+    "denied_tool_patterns": [
+      "*publish*", "*schedule*", "*post*", "*reply*", "*delete*", "*remove*",
+      "*connect*", "*authorize*", "*upload*", "*update*", "*edit*", "*create*"
+    ]
+  },
+  "capabilities": {
+    "youtube": ["keyword research", "search", "trending videos", "outliers", "competitors", "video analysis", "channel statistics"],
+    "instagram": ["public profile and Reels", "public outlier search", "account discovery", "Reel analysis"],
+    "tiktok": ["public profile and recent videos", "outlier search", "account discovery", "trending sounds", "short-form video analysis"],
+    "media": ["thumbnail/image inspection", "voice catalog", "sound-effect library", "optional image/audio/video generation"]
+  },
+  "costs_snapshot": {
+    "public lookup/search": "tool-dependent; check schema before use; common calls 5 credits",
+    "youtube_video_watch": "25 credits per video",
+    "shortform_watch": "10 credits per call",
+    "image_inspection_get_images": "0 credits",
+    "image_generation": "12 credits per image; thumbnail generation 22 credits per thumbnail",
+    "voiceover_generation": "up to 28 credits per 1,000 script characters (partial thousands rounded up)",
+    "music_generation": "25 credits per generated track; alternate models vary",
+    "sound_effect_generation": "2 credits per started 3 seconds of each sound",
+    "clip_generation": "9 credits per started minute of selected source range",
+    "media_upscale": "5 credits per new 4K image; video 5 credits/second at 2K or 10 credits/second at 4K",
+    "voice_clone": "50 credits per call",
+    "motion_graphics": "50 credits per call",
+    "compose": "1 credit per started 4 seconds; minimum 2",
+    "video_generation": "variable by model, scene and duration; quote/confirmation workflow may still start a paid preview"
+  }
+}

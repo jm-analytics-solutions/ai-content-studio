@@ -1,0 +1,7 @@
+{
+  "name": "ai-content-studio",
+  "version": "0.2.0-alpha",
+  "description": "Local-first commercial research, brand memory and approved audiovisual production.",
+  "hooks": "./hooks/claude.json",
+  "mcpServers": "./adapters/claude/mcp.json"
+}
