@@ -9,6 +9,7 @@ import sys
 import urllib.request
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,11 +23,15 @@ def download(url, path, sha):
     if path.is_file() and digest(path) == sha:
         print(f'Reusing {path.name}', flush=True)
         return
+    parts = urlsplit(url)
+    if parts.scheme != 'https' or not parts.hostname or parts.username or parts.password:
+        raise ValueError('Downloads must be credential-free HTTPS URLs from the pinned manifest.')
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(path.suffix + '.part')
     print(f'Downloading {path.name} from {url}', flush=True)
     try:
-        with urllib.request.urlopen(url, timeout=60) as source, partial.open('wb') as out:
+        # The URL is HTTPS-verified against the pinned manifest just above.
+        with urllib.request.urlopen(url, timeout=60) as source, partial.open('wb') as out:  # nosec B310
             shutil.copyfileobj(source, out)
         if digest(partial) != sha:
             raise RuntimeError(f'SHA-256 mismatch: {path.name}')

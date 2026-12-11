@@ -101,13 +101,13 @@ def main():
             p.error('Use INSTALL.md for the current OS.')
         run([pw,'-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'scripts/install.ps1'),'-Modules',args.windows_media])
     if args.install_mcp:
-        try: installed=importlib.metadata.version('mcp')=='1.28.1'
+        try: installed=importlib.metadata.version('mcp')=='1.30.0'
         except importlib.metadata.PackageNotFoundError: installed=False
         if not installed:
             venv=ROOT/'tools/.venv'
             exe=venv/('Scripts/python.exe' if sys.platform=='win32' else 'bin/python')
             if not exe.is_file(): run([sys.executable,'-m','venv',str(venv)])
-            probe=subprocess.run([str(exe),'-c','import importlib.metadata as m; assert m.version("mcp")=="1.28.1"'],capture_output=True,check=False)  # returncode inspected
+            probe=subprocess.run([str(exe),'-c','import importlib.metadata as m; assert m.version("mcp")=="1.30.0"'],capture_output=True,check=False)  # returncode inspected
             if probe.returncode:
                 run([str(exe),'-m','pip','--isolated','install','--index-url','https://pypi.org/simple','-r',str(ROOT/'requirements-mcp.txt')])
     if args.register_pi or args.unregister_pi:

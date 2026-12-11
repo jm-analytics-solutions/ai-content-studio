@@ -5,7 +5,7 @@ const file = (p) => fileURLToPath(new URL(p, import.meta.url));
 const system = process.platform === 'win32' ? 'python.exe' : 'python3';
 const local = file(process.platform === 'win32' ? '../tools/.venv/Scripts/python.exe' : '../tools/.venv/bin/python');
 for (const exe of [...(existsSync(local) ? [local] : []), system]) {
-  const test = spawnSync(exe, ['-c', 'import importlib.metadata as m; assert m.version("mcp")=="1.28.1"'], {stdio:'ignore',timeout:3000});
+  const test = spawnSync(exe, ['-c', 'import importlib.metadata as m; assert m.version("mcp")=="1.30.0"'], {stdio:'ignore',timeout:3000});
   if (test.status !== 0) continue;
   const result = spawnSync(exe, [file('../tools/acs_mcp.py')], {stdio:'inherit'});
   process.exit(result.status ?? 1);

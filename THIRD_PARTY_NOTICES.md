@@ -15,7 +15,7 @@ Project code is licensed under [Apache-2.0](LICENSE), copyright 2026 The AI Cont
 | phonemizer + espeakng-loader | GPLv3 (runtime dependency of kokoro-onnx) | used locally, never embedded in exported media; redistribution of the runtime would require complying with GPL obligations |
 | yt-dlp | Unlicense | optional media acquisition |
 
-`mcp` SDK (`mcp==1.28.1`, MIT) is an optional, separately installed dependency for the stdio MCP server.
+`mcp` SDK (`mcp==1.30.0`, MIT) is an optional, separately installed dependency for the stdio MCP server.
 
 ## Downloaded models and binaries (installed, not redistributed)
 

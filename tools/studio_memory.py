@@ -194,8 +194,9 @@ def search(scope, query='', limit=5):
                  (' AND '.join('"'+w+'"*' for w in words),scope,limit))
         else:
             clause = ''.join(' AND (content LIKE ? OR topic LIKE ?)' for _ in words)
-            rows = db.execute("SELECT * FROM notes WHERE scope=? AND status='active'"+clause+" ORDER BY updated DESC LIMIT ?",
-               (scope,*[p for word in words for p in (f'%{word}%',f'%{word}%')],limit))
+            # clause only repeats a fixed literal; every value stays a bound parameter.
+            rows = db.execute("SELECT * FROM notes WHERE scope=? AND status='active'"+clause+" ORDER BY updated DESC LIMIT ?",  # nosec B608
+               (scope,*[bound for word in words for bound in (f'%{word}%',f'%{word}%')],limit))
         return [dict(row) for row in rows]
 
 
@@ -205,8 +206,10 @@ def purge_derived(db, note):
     affected=db.execute('SELECT scope,name,version FROM procedure_basis WHERE note=?',(note,)).fetchall()
     for scope,name,version in affected:
         params=(scope,name,version)
-        for table in ('procedure_basis','procedures','active_procedures'):
-            db.execute(f'DELETE FROM {table} WHERE scope=? AND name=? AND version=?',params)
+        for statement in ('DELETE FROM procedure_basis WHERE scope=? AND name=? AND version=?',
+                          'DELETE FROM procedures WHERE scope=? AND name=? AND version=?',
+                          'DELETE FROM active_procedures WHERE scope=? AND name=? AND version=?'):
+            db.execute(statement, params)
         db.execute('DELETE FROM procedure_changes WHERE scope=? AND name=? AND (?=previous OR ?=current)',(scope,name,version,version))
 
 
