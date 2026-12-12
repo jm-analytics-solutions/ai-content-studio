@@ -1,6 +1,6 @@
 {
   "name": "ai-content-studio",
-  "version": "0.3.0-alpha",
+  "version": "0.4.0-alpha.1",
   "private": true,
   "description": "Local-first commercial research, brand memory and approved audiovisual production.",
   "keywords": [
@@ -16,6 +16,8 @@
     "profiles",
     "models/manifest.json",
     "requirements*.txt",
+    "docs/continuity.md",
+    "docs/workspaces.md",
     "README.md",
     "INSTALL.md"
   ],

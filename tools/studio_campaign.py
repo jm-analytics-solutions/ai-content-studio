@@ -2,12 +2,14 @@
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
+import studio_assets
 import studio_workspace as workspace
 from acs import config_for
 from acs_media import runtime_path
@@ -24,13 +26,30 @@ hash_file = workspace.digest
 
 def schema(db):
     db.execute(SCHEMA)
-    if 'workspace' not in {row['name'] for row in db.execute('PRAGMA table_info(campaigns)')}:
+    columns={row['name'] for row in db.execute('PRAGMA table_info(campaigns)')}
+    if 'workspace' not in columns:
         db.execute('ALTER TABLE campaigns ADD COLUMN workspace TEXT')
+    if 'assets' not in columns:
+        db.execute('ALTER TABLE campaigns ADD COLUMN assets TEXT')
+    if 'originals' not in columns:
+        db.execute('ALTER TABLE campaigns ADD COLUMN originals TEXT')
     db.execute(workspace.VIEW_SCHEMA)
+    db.execute('CREATE TABLE IF NOT EXISTS view_identities(path TEXT PRIMARY KEY,identity TEXT)')
+    db.execute('CREATE TABLE IF NOT EXISTS view_repairs(seq INTEGER PRIMARY KEY,owner TEXT,old_path TEXT,new_path TEXT,digest TEXT)')
+    db.execute(studio_assets.SCHEMA)
+
+
+def validate_inputs(db,item):
+    studio_assets.bundle(db,item['brand'],json.loads(item['assets'] or '[]'))
+    if item['workspace'] and item['originals'] is not None:
+        refs=workspace.references(json.loads(item['workspace']),Path(item['composition']))
+        if refs!=json.loads(item['originals']):
+            raise ValueError('Original references changed. Review before continuing.')
 
 
 def visible(db, item):
-    result = {k:v for k,v in item.items() if k != 'workspace'}
+    result = {k:v for k,v in item.items() if k not in ('workspace','originals')}
+    result['assets']=json.loads(item['assets'] or '[]')
     if item['workspace']:
         owner = f"{item['brand']}/{item['name']}"
         loc = workspace.locations(json.loads(item['workspace']), item['brand'], item['name'], item['rev'])
@@ -59,7 +78,7 @@ def project_digest(path):
         rel=p.relative_to(path)
         if ignored.intersection(rel.parts):
             continue
-        if p.is_symlink():
+        if p.is_symlink() or p.is_junction():
             raise ValueError('Symlinks are not allowed in an approved composition.')
         if p.is_file():
             count+=1
@@ -90,6 +109,7 @@ def review(op, brand, name, rev):
         composition = Path(item['composition'])
         if project_digest(composition) != item['digest']:
             raise ValueError('The composition changed. Record a new draft before review.')
+        validate_inputs(db,item)
         board = composition / 'storyboard.jpg'
         return {'token': confirmation_token(op,item), 'script': item['script'], 'preview': item['preview_path'],
                 'storyboard': str(board) if board.is_file() else None,
@@ -97,11 +117,13 @@ def review(op, brand, name, rev):
 
 
 def confirmation_token(op,item):
-    return hashlib.sha256(json.dumps([op,item['brand'],item['name'],item['rev'],item['script'],item['digest'],item['preview_hash']]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([op,item['brand'],item['name'],item['rev'],item['script'],item['digest'],item['preview_hash'],item['assets'],item['originals']]).encode()).hexdigest()
 
 
-def action(op, brand, name, rev=None, script=None, project=None, confirmed=False, output=None, expected=None, layout=None):
+def action(op, brand, name, rev=None, script=None, project=None, confirmed=False, output=None, expected=None, layout=None, assets=None):
     brand,name=slug(brand),slug(name)
+    if op!='draft' and assets is not None:
+        raise ValueError('Only a new draft can change asset pins.')
     if op=='draft':
         clean(script,12000)  # validate content without flattening the script's layout
         script=script.replace('\r\n','\n').strip()
@@ -121,7 +143,12 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
             bound = json.dumps(layout, sort_keys=True) if layout else old_layout
             if old_layout and old_layout != bound:
                 raise ValueError('This piece is bound to an existing workspace. Keep its layout or create a separate piece.')
-            unchanged = latest and (latest['script'],latest['digest'],latest['composition'],old_layout)==(script,digest,str(project),bound)
+            pins = (latest['assets'] or '[]') if latest else '[]'
+            if assets is not None:
+                pins = json.dumps(assets,sort_keys=True)
+            studio_assets.bundle(db,brand,json.loads(pins))
+            originals=json.dumps(workspace.references(json.loads(bound),project),sort_keys=True) if bound else None
+            unchanged = latest and pins==(latest['assets'] or '[]') and originals==latest['originals'] and (latest['script'],latest['digest'],latest['composition'],old_layout)==(script,digest,str(project),bound)
             rev = (latest['rev'] if latest else 0) + (0 if unchanged else 1)
             if bound:
                 spec=json.loads(bound)
@@ -132,6 +159,8 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
                     'SELECT preview_path FROM campaigns WHERE brand=? AND name=? AND preview_path IS NOT NULL ORDER BY rev DESC', (brand,name))]
                 owner=f'{brand}/{name}'
                 workspace.prior(db,loc['proposal'],owner)
+                if old_layout:
+                    workspace.guard(db,latest,repair=True)
                 if not unchanged:
                     workspace.retire_preview(db,loc['preview'],owner,previews,check_only=True)
                 workspace.prepare_internal(Path(spec['root']))
@@ -139,8 +168,8 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
                 if not unchanged:
                     workspace.retire_preview(db,loc['preview'],owner,previews)
             if not unchanged:
-                db.execute('INSERT INTO campaigns (brand,name,rev,script,composition,digest,workspace) VALUES (?,?,?,?,?,?,?)',
-                           (brand,name,rev,script,str(project),digest,bound))
+                db.execute('INSERT INTO campaigns (brand,name,rev,script,composition,digest,workspace,assets,originals) VALUES (?,?,?,?,?,?,?,?,?)',
+                           (brand,name,rev,script,str(project),digest,bound,pins,originals))
             return visible(db,_get(db,brand,name,rev))
     if layout:
         raise ValueError('Choose the workspace when drafting the piece, not when approving or rendering.')
@@ -151,6 +180,16 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
             return visible(db,item)
         if rev is None or _get(db,brand,name)['rev'] != rev:
             raise ValueError('Use the exact current revision. Older versions are read-only.')
+        if op in ('repair','guard'):
+            if not item['workspace']:
+                raise ValueError('No managed workspace for this revision.')
+            if project_digest(Path(item['composition']))!=item['digest']:
+                raise ValueError('Editable composition changed.')
+        validate_inputs(db,item)
+        if item['workspace']:
+            missing=workspace.guard(db,item,repair=op!='guard')
+            if op in ('repair','guard'):
+                return visible(db,item) | {'missing_views':missing}
         if expected is not None and confirmation_token(op,item) != expected:
             raise ValueError('The revision or preview changed during confirmation.')
         if op=='approve-script':
@@ -188,6 +227,8 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
         if item['workspace']:
             if output:
                 raise ValueError('This piece has managed outputs; do not supply a separate output path.')
+            if item[op+'_path']:
+                return visible(db,item) | {'reused':True,'perceptual_review':'pending'}
             spec = json.loads(item['workspace'])
             loc = workspace.locations(spec,brand,name,rev)
             view = loc[op]
@@ -200,6 +241,8 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
     if target.suffix.lower()!='.mp4' or target.exists() or composition in target.parents:
         raise ValueError('Choose a new MP4 outside the composition folder.')
     target.parent.mkdir(parents=True,exist_ok=True)
+    if shutil.disk_usage(target.parent).free < 64*1024**2:
+        raise ValueError('Insufficient render staging space.')
     with tempfile.TemporaryDirectory(prefix='acs-campaign-',dir=target.parent) as tmp:
         path=Path(tmp)/'render.mp4'
         started=time.perf_counter()
@@ -217,8 +260,11 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
         seconds=round(time.perf_counter()-started,3)
         with connect(write=True) as db:
             current=_get(db,brand,name)
+            validate_inputs(db,item)
             if current!=item or project_digest(composition)!=item['digest'] or target.exists():
                 raise ValueError('Revision or composition changed during rendering; output discarded.')
+            if view:
+                workspace.guard(db,item,repair=True)
             if op=='preview':
                 db.execute('UPDATE campaigns SET preview_path=?,preview_hash=?,final_approved=NULL WHERE brand=? AND name=? AND rev=?',
                            (str(target),hash_file(path),brand,name,rev))
@@ -233,8 +279,16 @@ def action(op, brand, name, rev=None, script=None, project=None, confirmed=False
                 archived = workspace.safe(Path(spec['root']),fresh['history'].relative_to(spec['root'])/f'{op}.mp4')
                 if fresh[op] != view or archived != target:
                     raise ValueError('Workspace paths changed during rendering; output discarded.')
-                workspace.show(db,view,f'{brand}/{name}',path)
-            path.replace(target)
+            # Publish the canonical artifact without an overwrite race.
+            try:
+                os.link(path,target)
+            except FileExistsError:
+                raise
+            except OSError:
+                with path.open('rb') as src, target.open('xb') as dest:
+                    shutil.copyfileobj(src,dest)
+            if view:
+                workspace.show(db,view,f'{brand}/{name}',target)
             result=visible(db,_get(db,brand,name,rev))|{'render_seconds':seconds,'technical_review':validation}
         from studio_adapt import creative_packet
         from studio_research import note_outcome

@@ -1,4 +1,5 @@
 """Local hardware probes and account-free synthetic fixture rendering."""
+import contextlib
 import json
 import os
 import shutil
@@ -22,9 +23,11 @@ def runtime_path(root, paths, name):
         if name in bin_names and not p.is_absolute() and p.name == str(value):
             return shutil.which(str(value))
         p = (root / p).resolve()
+        if name == 'qwen_model':
+            return str(p) if p.is_dir() and (p/'config.json').is_file() and any(p.glob('*.safetensors')) else None
         if name == 'hyperframes_cache':
             return str(p)
-        return str(p) if p.is_file() else None
+        return str(p) if p.is_file() and (name not in bin_names or os.access(p,os.X_OK)) else None
     if name in {'ffmpeg', 'ffprobe', 'node'}:
         return shutil.which(name)
     if name == 'hyperframes_cache':
@@ -37,11 +40,49 @@ def runtime_path(root, paths, name):
         'kokoro_model': [root / 'models/kokoro/kokoro-v1.0.int8.onnx'],
         'kokoro_voices': [root / 'models/kokoro/voices-v1.0.bin'],
     }
-    return next((str(p) for p in candidates.get(name, ()) if p.is_file()), None)
+    return next((str(p) for p in candidates.get(name, ()) if p.is_file() and (name not in bin_names or os.access(p,os.X_OK))), None)
 
 
 def executable(root, paths, name):
     return runtime_path(root, paths, name)
+
+
+@contextlib.contextmanager
+def exclusive(path):
+    """Kernel-owned lock: an interrupted process cannot strand the next run."""
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with path.open('a+b') as handle:
+        handle.seek(0)
+        try:
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(handle,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise RuntimeError('Another Studio job holds this resource; wait for it to finish.') from error
+        yield
+
+
+def usage(start, cpu):
+    """Self only: never label system load or a child process as this worker's RSS."""
+    peak=None
+    with contextlib.suppress(ImportError,AttributeError,OSError):
+        if os.name=='nt':
+            import ctypes
+            from ctypes import wintypes
+            class Counters(ctypes.Structure):
+                _fields_=[('size',wintypes.DWORD),('faults',wintypes.DWORD),('peak',ctypes.c_size_t),
+                          ('rest',ctypes.c_size_t*7)]
+            counters=Counters()
+            if ctypes.windll.psapi.GetProcessMemoryInfo(wintypes.HANDLE(-1),ctypes.byref(counters),ctypes.sizeof(counters)):
+                peak=counters.peak
+        else:
+            import resource
+            peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*(1 if sys.platform=='darwin' else 1024)
+    return {'elapsed_s':round(time.perf_counter()-start,3),'worker_cpu_s':round(time.process_time()-cpu,3),
+            'worker_peak_rss_bytes':peak,'vram_allocated_peak':None,'vram_reserved_peak':None}
 
 
 def physical_hardware():

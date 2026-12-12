@@ -57,7 +57,18 @@ Windows launchers remain for terminal-first use: `Instalar.cmd` (modules; `-Chec
 
 ## Update, uninstall and recovery
 
-**Update:** have the agent fetch the new revision, or in a clean Git checkout run `Actualizar.cmd -Ref vX.Y.Z -Apply` (fast-forward only, re-checks modules). ZIP users: extract the new version into a new folder and register that path; remove the old registration to avoid duplicates. Back up private data first: `acs studio export <private-path>/PERSONALIZATION.json` (or the whole private folder with hosts closed).
+**Before updating:** close active jobs, back up the entire private data folder and keep your projects and shared assets. A notes export alone does **not** back up assets or approvals. Preserve local changes before updating any managed checkout.
+
+- **Pi Git package:** inspect `pi list`. If this repository appears as `git:github.com/jm-analytics-solutions/ai-content-studio@...`, a tag or commit is pinned. After reviewing the new version, select it explicitly with `pi install git:github.com/jm-analytics-solutions/ai-content-studio@v0.4.0-alpha.1`. Reopen Pi, check `pi list` and use `/acs-status`. Do not add a Git package alongside a local-folder installation. `pi update` alone updates the host, not this pinned plugin.
+- **Clean Git folder:** fetch the reviewed tag (`git fetch origin tag v0.4.0-alpha.1`), then `git merge --ff-only v0.4.0-alpha.1` in the registered folder. If it cannot fast-forward, stop and inspect differences. On Windows `Actualizar.cmd -Ref v0.4.0-alpha.1 -Apply` also rechecks saved media modules and may install missing dependencies; use only with permission.
+- **ZIP:** unpack in a separate folder, verify it, then replace the old registration. Don't overwrite a folder with local changes.
+- **Verify:** from the updated folder run `python scripts/plugin_setup.py --host terminal --self-test` without registration. Reopen the host after updating.
+
+## Choosing optional tools
+
+Ask in your own words, or use `python tools/acs.py studio tools --goal expressive-voice`. Other goals: `narration`, `character-voice`, `audio-mix`, `subtitles`, `photos`, `video`. The report checks local discovery, gives official sources and proposes a test. It does not install, download, change a voice or prove compatibility. A missing result may mean the tool is in another environment. Check that first.
+
+For [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS), CustomVoice can test different delivery styles; VoiceDesign is for a new original voice. The selected Python is checked for `qwen_tts`; `paths.qwen_model` can point to an existing local checkpoint directory in ignored configuration. Use a separate compatible environment if needed. No bundled Qwen installer or generation backend. Review the exact model license, hardware, available memory and download size before deciding.
 
 **Uninstall:** unregister from your agent (`pi remove <folder>`; disable/uninstall in Codex/Claude). Private memory, brands and projects are **kept by default** — delete them separately if you really want them gone. Remove the plugin folder only after unregistering.
 

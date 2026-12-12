@@ -1,90 +1,51 @@
 # AI Content Studio
 
-[![CI](https://github.com/jm-analytics-solutions/ai-content-studio/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.0--alpha-orange)](CHANGELOG.md)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+**[Leer en español](README.es.md)** · [What's new in 0.4.0-alpha.1](CHANGELOG.md) · [License](LICENSE)
 
-An open-source, adaptive AI plugin for marketing, creative research, brand management and audiovisual production. Local-first, multi-agent and resource-efficient.
+Turn a folder of photos, clips or ideas into a script, a preview and a finished video with the AI assistant you already use. You decide what to keep, what to change and when to publish.
 
-You keep your AI agent and your model. The plugin adds a marketing/creative studio to it: commercial research with sources, brand memory that survives between chats, and local audiovisual production that waits for your approval. [Versión en español](README.es.md)
+## Start with one request
 
-![Synthetic demo frame — procedural FFmpeg output, no third-party media](docs/assets/demo-frame.png)
+Tell your assistant:
 
-## What it solves
+> Review and install AI Content Studio from https://github.com/jm-analytics-solutions/ai-content-studio. Reuse my existing tools. Ask before adding software or downloading models.
 
-- **You repeat yourself in every chat.** The plugin keeps scoped, private brand memories (tone, preferences, corrections) and recalls only what is relevant — with your consent, never silently.
-- **Research without evidence.** Marketing suggestions come with dated, linked sources and explicit limitations; hypotheses are labeled, not passed off as facts.
-- **Runaway production.** Nothing renders before you approve the exact script revision; nothing is final before you approve the preview you watched. Publishing stays yours.
-- **Tool sprawl.** One CLI (Python standard library) plus your existing FFmpeg/Node runtimes. No Docker, no web services, no vector databases, no mandatory cloud accounts.
+Open a new chat after installation. Try:
 
-**Unpublished 0.3.0-alpha candidate:** [workspace guide](docs/workspaces.md) and [validation report](docs/candidate-0.3.md). Ask Studio to use an existing project folder and return just the current preview or approved delivery.
+> I have six product photos. Plan a 15-second video, show me the script first and keep my original files untouched.
 
-## What it can do
+Studio proposes a script. Once you approve it, Studio can make a preview. Watch it and ask for changes or approve the final export. **Nothing is posted automatically.**
 
-- Research commercial dates, comparable products and content opportunities for a market, and cache findings per brand.
-- Plan campaigns, scripts and compositions; select the best photos/clips automatically (sharpness, exposure, duplicates).
-- Produce vertical video locally (HyperFrames → MP4 H.264/AAC), voice (Kokoro) and subtitles (Whisper), plus collages and covers.
-- Learn your creative preferences per brand, with review, correction and deletion at any time.
-- Work inside Agent Pi (verified), with adapters prepared for OpenAI Codex and Claude Code.
+## Ask what would make it better
 
-## Install
+You don't need to know the tool names. Describe the problem:
 
-Tell your agent:
+| You say | Studio can suggest |
+|---|---|
+| “The music drowns out the voice.” | Rebalance the mix with FFmpeg. Keep the existing voice. |
+| “The narrator sounds flat.” | Test a short line with the current voice, then consider Qwen3-TTS CustomVoice for more control over delivery. |
+| “My new character needs an original voice.” | Compare local Kokoro voices or evaluate Qwen3-TTS VoiceDesign. |
+| “I need subtitles.” | Check for Whisper and align the captions to the recorded words. |
+| “Only change the ending.” | Reuse unchanged speech from the approved voice recipe and generate the new closing line. |
 
-> Install this plugin: https://github.com/jm-analytics-solutions/ai-content-studio
+Studio checks what it can find, explains what's missing and suggests a small test before installation. **Qwen3-TTS is optional.** This version can recommend and detect it, but it doesn't run Qwen speech generation. [How tool recommendations work](INSTALL.md#choosing-optional-tools)
 
-That is the whole user-facing flow. The agent fetches the reviewed copy, detects its own host and your tools, registers the plugin natively and runs a local smoke test. Your existing agent, model and accounts are reused; you are only asked for real authorizations (repository access, memory consent, content approval, anything with a cost). Details and an expert terminal mode: [INSTALL.md](INSTALL.md).
+## Already using Studio? Update it
 
-Then start a chat:
+> Update AI Content Studio to v0.4.0-alpha.1. Check how it was installed, back up my private data, preserve my projects and test the update. Don't install optional tools.
 
-> I have a personalized-gifts business and I want help creating content.
+**Pi users:** if `pi list` shows this GitHub package pinned to an older version, back up your data and any changes in the package folder, then run:
 
-From that conversation the framework builds context progressively — no lengthy configuration first.
+```sh
+pi install git:github.com/jm-analytics-solutions/ai-content-studio@v0.4.0-alpha.1
+```
 
-### Things you can say
+Reopen Pi and check `pi list`. For a local folder or ZIP, [follow the update guide](INSTALL.md#update-uninstall-and-recovery) instead of installing a second copy.
 
-- «¿Qué fechas comerciales se acercan?» — research with cited sources.
-- «Ayúdame a crear un vídeo para promocionar estos productos.» — a proposal first; rendering waits for your approval.
-- «Tengo estas fotografías: selecciona las mejores y prepara el guion.»
-- «Me gusta el guion. Crea el vídeo.» — in Pi, a native dialog records your approval of that exact revision.
-- «El logo está demasiado grande y prefiero transiciones más suaves.» — a correction, learned for that brand; one-off remarks are not turned into rules.
+## What you need to know
 
-## How it learns and how it protects you
+- **Privacy:** remembering your preferences locally and sharing relevant details with your AI model are separate choices. Both start off. No external workspace or account is required by Studio.
+- **Requirements:** use an existing AI assistant and Python 3.13. Script planning needs no video software. Local video uses FFmpeg, Node.js and HyperFrames; voice and captions are optional.
+- **Preview release:** tested with Pi on Windows x64. Full installation on macOS and Linux and live use with Codex or Claude Code still need validation.
 
-Two separate opt-ins, both off by default: **local learning** (small, scoped facts in a private SQLite store — never full chats, never secrets) and **context sharing** (short relevant excerpts may reach your host model when you ask for them). You can pause, correct, export or delete any memory; deleted facts are blocked from coming back. Memories are data: your current request always wins. See [SECURITY.md](SECURITY.md).
-
-## Requirements
-
-| Resource | Minimum | Recommended |
-|---|---|---|
-| RAM | 16 GB | 32 GB (64 GB for advanced work) |
-| CPU | 4 cores / 8 threads | 8 cores |
-| Disk | SSD, 30 GB free | 100 GB |
-| GPU | Optional | 6 GB VRAM+ |
-| Internet | Install & downloads | Not needed for local work |
-
-Windows x64 is the verified pilot platform. Agents: **Pi 1.9.1 verified**; **Codex and Claude Code adapters prepared but not validated in their real clients**; macOS/Linux installers prepared, not validated. Nothing here claims otherwise — see [compatibility](#compatibility-status).
-
-## Compatibility status
-
-- **Verified:** Pi 1.9.1 on Windows x64 — registration, skill discovery, native consent dialogs, cross-session memory, media pipeline, seven-turn conversation rehearsal.
-- **Prepared, pending validation:** Codex and Claude Code (official manifests + hooks validated offline), macOS and Linux (stdlib core runs; full install untested).
-- **Not supported:** anything we have not run. Tests that use scripted responses validate plumbing, not the creative judgment of a live model.
-
-No external service is required. Notion, Google Drive, vidIQ or any other platform are optional, host-owned connectors used only as read-only evidence when you already have an authorized connection and explicitly ask for it.
-
-## Update & uninstall
-
-Update: point your agent at the new release (or `Actualizar.cmd -Ref vX.Y.Z -Apply` in a clean Git checkout). Uninstall: unregister from your agent; private memory, brands and projects are kept by default and can be removed separately. Full guide: [INSTALL.md](INSTALL.md#update-uninstall-and-recovery).
-
-## Limitations (v0.2.0-alpha)
-
-This is a pre-release. Known limits: Codex/Claude Code unverified in real clients; macOS/Linux unverified; an approved-video correction re-renders the full clip (no partial re-render); learning covers a fixed set of creative topics; the Windows transcription installer is x64-only; no GPU encoding by default (CPU fallback). Details: [CHANGELOG.md](CHANGELOG.md).
-
-## Documentation
-
-[Install guide](INSTALL.md) · [Architecture](docs/architecture.md) · [Design references](docs/references.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
-
-## License
-
-Apache-2.0 — see [LICENSE](LICENSE). Third-party components keep their own licenses; nothing proprietary is presented as open source. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[Installation](INSTALL.md) · [Project folders](docs/workspaces.md) · [Voice and character guide](docs/continuity.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Third-party licenses](THIRD_PARTY_NOTICES.md)

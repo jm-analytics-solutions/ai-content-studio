@@ -49,7 +49,7 @@ def config_for(root: Path) -> dict[str, Any]:
     return result
 
 
-def memory_bytes() -> int | None:
+def memory_bytes(*, available=False) -> int | None:
     if os.name == "nt":
         class MEMORYSTATUSEX(ctypes.Structure):
             _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
@@ -60,12 +60,12 @@ def memory_bytes() -> int | None:
         state = MEMORYSTATUSEX()
         state.dwLength = ctypes.sizeof(state)
         try:
-            return int(state.ullTotalPhys) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state)) else None
+            return int(state.ullAvailPhys if available else state.ullTotalPhys) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state)) else None
         except (AttributeError, OSError):
             return None
     try:
         for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemTotal:"):
+            if line.startswith('MemAvailable:' if available else 'MemTotal:'):
                 return int(line.split()[1]) * 1024
     except (OSError, ValueError, IndexError):
         pass

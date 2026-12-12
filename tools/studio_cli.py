@@ -8,13 +8,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import studio_assets as assets
 import studio_campaign as campaigns
 import studio_context as context
 import studio_memory as memory
 import studio_workspace as workspace
 from acs_preferences import preferences
 from studio_adapt import creative_commit, creative_packet, onboarding
-from studio_research import PROFILES, note_outcome, research_cache, tools, verify_report
+from studio_research import GOALS, PROFILES, note_outcome, recommend, research_cache, tools, verify_report
 from studio_skills import procedure
 
 
@@ -35,7 +36,14 @@ def main(argv=None):
     parser=argparse.ArgumentParser(prog='acs studio')
     sub=parser.add_subparsers(dest='command',required=True)
     sub.add_parser('diagnostics'); sub.add_parser('onboarding')
-    sub.add_parser('tools').add_argument('--capability')
+    t=sub.add_parser('tools').add_mutually_exclusive_group()
+    t.add_argument('--goal',choices=sorted(GOALS),help='Suggest tools for this goal without installing anything')
+    t.add_argument('--capability')
+    t.add_argument('--probe',action='store_true',help='Private, local runtime inventory')
+    a=sub.add_parser('asset')
+    a.add_argument('operation',choices=('draft','approve','reject','revoke','show','find','present'))
+    a.add_argument('brand'); a.add_argument('key')
+    a.add_argument('--piece'); a.add_argument('--version',type=int); a.add_argument('--file',type=Path); a.add_argument('--kind',choices=sorted(assets.KINDS))
     score=sub.add_parser('tool-outcome'); score.add_argument('name'); score.add_argument('seconds',type=float); score.add_argument('--failed',action='store_true')
     adapt=sub.add_parser('adapt'); adapt.add_argument('brand'); adapt.add_argument('--basis'); adapt.add_argument('--topics',nargs='*',default=[])
     dreaming=sub.add_parser('dream'); option=dreaming.add_mutually_exclusive_group(); option.add_argument('--apply',action='store_true'); option.add_argument('--restore-archive',action='store_true')
@@ -52,7 +60,8 @@ def main(argv=None):
         sub.add_parser(key).add_argument('id')
     for key in ('export','import'):
         sub.add_parser(key).add_argument('file',type=Path)
-    s=sub.add_parser('campaign'); s.add_argument('operation',choices=('draft','status','approve-script','preview','approve-preview','final')); s.add_argument('brand'); s.add_argument('name'); s.add_argument('--revision',type=int); s.add_argument('--script-file',type=Path); s.add_argument('--project',type=Path); s.add_argument('--output',type=Path)
+    s=sub.add_parser('campaign'); s.add_argument('operation',choices=('draft','status','approve-script','preview','approve-preview','final','guard','repair')); s.add_argument('brand'); s.add_argument('name'); s.add_argument('--revision',type=int); s.add_argument('--script-file',type=Path); s.add_argument('--project',type=Path); s.add_argument('--output',type=Path)
+    s.add_argument('--assets',type=Path,help='JSON array of pinned asset references for a draft')
     s.add_argument('--workspace', type=Path, help='Bind a project folder on draft; managed preview and final need no --output')
     s.add_argument('--language', choices=('es','en')); s.add_argument('--layout', type=Path)
     w=sub.add_parser('workspace', help='Plan localized folders; never moves existing media')
@@ -77,7 +86,27 @@ def main(argv=None):
                     result[key]=int(row[0]) if row else default
             result['external_calls']='not executed by this CLI; configured credit cap does not grant authorization'
         elif cmd=='onboarding': result=onboarding()
-        elif cmd=='tools': result=tools(args.capability)
+        elif cmd=='tools': result=recommend(args.goal) if args.goal else tools(args.capability,probe=args.probe)
+        elif cmd=='asset':
+            if args.operation=='find':
+                with memory.connect() as db:
+                    result=assets.recall(db,args.brand,args.key,kind=args.kind)
+            else:
+                record=None
+                if args.operation=='draft':
+                    if not args.file or args.file.stat().st_size>64000:
+                        raise ValueError('Provide a small private asset JSON file.')
+                    record=json.loads(args.file.read_text(encoding='utf-8'))
+                confirm=args.operation in ('approve','reject','revoke')
+                if args.operation=='present' and not (args.piece and args.version):
+                    raise ValueError('Specify --piece and --version for a pending sample.')
+                if confirm and not args.version:
+                    raise ValueError('Specify an exact version.')
+                if confirm:
+                    item=assets.manage('show',args.brand,args.key,args.version)
+                    print(json.dumps(item,indent=2),file=sys.stderr)
+                result=assets.manage(args.operation,args.brand,args.key,args.version,record,
+                    confirm and gate(f'{args.operation}-asset:{args.brand}/{args.key}@{args.version}'),piece=args.piece)
         elif cmd=='tool-outcome':
             note_outcome(args.name,args.seconds,not args.failed); result={'recorded':True}
         elif cmd=='adapt': result=creative_commit(args.brand,args.basis,args.topics) if args.basis else creative_packet(args.brand)
@@ -135,8 +164,8 @@ def main(argv=None):
                         editable = workspace.safe(Path(layout['root']),editable.relative_to(layout['root'])/f'r{args.revision:04d}')
                     result['editable_project'] = str(editable)
                 if args.prepare_editable:
-                    workspace.prepare_internal(Path(layout['root']))
-                    Path(result['editable_project']).mkdir(parents=True, exist_ok=True)
+                    result=workspace.prepare_editable(folder,args.brand,args.piece,args.revision,
+                                                      layout['language'],layout['folders'])
             else:
                 if folder and args.operation != 'draft':
                     raise ValueError('Bind the workspace on draft, not on approval or export.')
@@ -144,14 +173,14 @@ def main(argv=None):
                 confirmed=gate(label) if args.operation.startswith('approve-') else False
                 result=campaigns.action(args.operation,args.brand,args.name,args.revision,
                         args.script_file.read_text(encoding='utf-8') if args.script_file else None,args.project,confirmed,args.output,
-                        layout=layout)
+                        layout=layout,assets=json.loads(args.assets.read_text(encoding='utf-8')) if args.assets else None)
         elif cmd=='skill':
             confirmed=gate(f'{args.operation}:{args.scope}/{args.name}@{args.version}') if args.operation in ('activate','undo') else False
             result=procedure(args.operation,args.scope,args.name,args.version,args.description,
                     args.body_file.read_text(encoding='utf-8') if args.body_file else None,args.evidence,confirmed)
         print(json.dumps(result,ensure_ascii=True,indent=2))
         return 0
-    except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,subprocess.SubprocessError) as e:
+    except (ValueError,TypeError,KeyError,RuntimeError,OSError,sqlite3.Error,subprocess.SubprocessError) as e:
         print(f'Error: {e}',file=sys.stderr)
         return 2
 

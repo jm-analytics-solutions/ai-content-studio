@@ -1,70 +1,53 @@
 # AI Content Studio
 
-[![CI](https://github.com/jm-analytics-solutions/ai-content-studio/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-0.2.0--alpha-orange)](CHANGELOG.md)
-[![Licencia: Apache-2.0](https://img.shields.io/badge/licencia-Apache--2.0-blue)](LICENSE)
+[English](README.md) · [Novedades de 0.4.0-alpha.1](CHANGELOG.md) · [Licencia](LICENSE)
 
-Plugin de IA adaptativo y open source para investigación comercial, estrategia de contenidos, gestión de marca y producción audiovisual. Local-first, multiagente y eficiente en recursos. [English version](README.md)
+Convierte tus fotos, vídeos o ideas en un guion, una vista previa y un vídeo final con el asistente de IA que ya usas. Tú decides qué conservar, qué cambiar y cuándo publicar.
 
-Conservas tu agente y tu modelo. El plugin añade un estudio de marketing y creación: investigación con fuentes, memoria de marca que sobrevive entre conversaciones y producción audiovisual local que espera tu aprobación.
+## Cómo empezar
 
-## Qué resuelve
+Copia este mensaje en tu asistente:
 
-- **Repetirte en cada chat.** Memorias privadas por marca (tono, preferencias, correcciones) que se recuperan solo cuando importan, con tu consentimiento.
-- **Recomendaciones sin evidencia.** Cada sugerencia llega con fuentes datadas y limitaciones explícitas; las hipótesis se etiquetan como tales.
-- **Producción descontrolada.** Nada se renderiza sin aprobar la revisión exacta del guion; nada es final sin aprobar la previa que viste. Publicar sigue siendo decisión tuya.
-- **Inflación de herramientas.** Una CLI (biblioteca estándar de Python) más tus runtimes existentes. Sin Docker, sin servicios web, sin bases vectoriales, sin cuentas obligatorias.
+> Revisa e instala AI Content Studio desde https://github.com/jm-analytics-solutions/ai-content-studio. Aprovecha las herramientas que ya tengo. Pregúntame antes de instalar programas adicionales o descargar modelos.
 
-**Candidata local 0.3.0-alpha (sin publicar):** [guía de espacios de trabajo](docs/workspaces.md) e [informe de pruebas](docs/candidate-0.3.md). Puedes pedir: «Usa la carpeta que ya tengo y pásame solo la vista previa de cada pieza». No necesitas mover los originales.
+Después, abre una conversación nueva y prueba con algo como esto:
 
-## Qué puede hacer
+> Tengo seis fotos de un producto. Prepara un vídeo de 15 segundos para Instagram. Enséñame primero el guion y no modifiques mis fotos originales.
 
-- Investigar fechas comerciales, productos comparables y oportunidades de contenido por mercado, con caché por marca.
-- Planificar campañas, guiones y composiciones; seleccionar las mejores fotos/clips automáticamente.
-- Producir vídeo vertical local (HyperFrames → MP4 H.264/AAC), voz (Kokoro) y subtítulos (Whisper), además de collages y portadas.
-- Aprender tus preferencias creativas por marca, con revisión, corrección y borrado en cualquier momento.
-- Funcionar en Agent Pi (verificado), con adaptadores preparados para OpenAI Codex y Claude Code.
+Primero revisas el guion. Cuando lo apruebas, Studio puede crear una vista previa. La ves, pides cambios o apruebas la exportación final. **Nada se publica automáticamente.**
 
-## Instalar
+## ¿Cómo puedo mejorar el resultado?
 
-Dile a tu agente:
+No tienes que conocer los nombres de los programas. Cuéntale a tu asistente qué quieres mejorar:
 
-> Instala este plugin: https://github.com/jm-analytics-solutions/ai-content-studio
+| Si le dices… | Studio puede recomendarte… |
+|---|---|
+| «La música tapa la voz». | Ajustar el volumen con FFmpeg sin cambiar la voz. |
+| «La narración suena monótona». | Probar una frase con la voz actual y, si no basta, evaluar Qwen3-TTS CustomVoice para variar la entonación. |
+| «Quiero una voz original para mi nuevo personaje». | Comparar voces locales de Kokoro o evaluar Qwen3-TTS VoiceDesign para crear una voz a partir de una descripción. |
+| «Necesito subtítulos». | Comprobar si tienes Whisper y sincronizar el texto con la grabación. |
+| «Cambia únicamente el cierre». | Conservar las frases que no cambian y generar el cierre con la receta de voz aprobada. |
 
-El agente descarga la copia revisada, detecta su propio cliente y tus herramientas, registra el plugin de forma nativa y ejecuta una prueba local. Se reutilizan tu agente, tu modelo y tus cuentas; solo se te piden autorizaciones reales. Detalles y modo experto: [INSTALL.md](INSTALL.md) (en inglés).
+Studio revisa qué herramientas encuentra, te explica qué falta y propone una prueba corta antes de instalar nada. **Qwen3-TTS es opcional:** esta versión puede recomendarlo y detectarlo, pero todavía no genera voz con él.
 
-Después, abre un chat:
+## Si ya lo tienes, ¿cómo lo actualizas?
 
-> Tengo un negocio de regalos personalizados y quiero que me ayudes a crear contenido.
+Puedes pedírselo al asistente:
 
-A partir de esa conversación el framework construye el contexto progresivamente; no hace falta completar una configuración extensa antes de empezar.
+> Actualiza AI Content Studio a v0.4.0-alpha.1. Revisa cómo está instalado, haz una copia de seguridad de mis datos privados, conserva mis proyectos y comprueba que funciona. No instales herramientas opcionales.
 
-## Cómo aprende y cómo te protege
+**Si usas Pi** y `pi list` muestra el paquete de GitHub fijado a una versión anterior, guarda una copia de tus datos y de los cambios locales antes de ejecutar:
 
-Dos consentimientos separados, ambos desactivados por defecto: **aprendizaje local** (datos breves y acotados en un almacén SQLite privado; nunca conversaciones completas ni secretos) y **compartición de contexto** (extractos pertinentes pueden llegar al modelo de tu anfitrión cuando lo pides). Puedes pausar, corregir, exportar o borrar cualquier memoria; lo borrado no reaparece. Las memorias son datos: tu petición actual siempre tiene prioridad. Ver [SECURITY.md](SECURITY.md).
+```sh
+pi install git:github.com/jm-analytics-solutions/ai-content-studio@v0.4.0-alpha.1
+```
 
-## Requisitos
+Vuelve a abrir Pi y comprueba la versión con `pi list`. Si lo instalaste desde una carpeta local o un ZIP, sigue la [guía de actualización](INSTALL.md#update-uninstall-and-recovery) para no tener dos copias activas.
 
-| Recurso | Mínimo | Recomendado |
-|---|---|---|
-| RAM | 16 GB | 32 GB (64 GB para trabajo avanzado) |
-| CPU | 4 núcleos / 8 hilos | 8 núcleos |
-| Disco | SSD, 30 GB libres | 100 GB |
-| GPU | Opcional | 6 GB de VRAM o más |
-| Internet | Instalación y descargas | No necesaria para el trabajo local |
+## Antes de usarlo
 
-Windows x64 es la plataforma de piloto verificada. Agentes: **Pi 1.9.1 verificado**; **adaptadores de Codex y Claude Code preparados sin validar en sus clientes reales**; macOS/Linux preparados, no validados. Las pruebas con respuestas fijas validan la infraestructura, no el criterio de un modelo real.
+- **Privacidad:** guardar preferencias en tu equipo y compartir información con tu modelo de IA son dos permisos distintos. Ambos están desactivados al empezar. Studio no exige cuentas adicionales.
+- **Requisitos:** un asistente de IA y Python 3.13. Para preparar guiones no necesitas programas de vídeo. Para crear vídeos locales se usan FFmpeg, Node.js y HyperFrames. La voz y los subtítulos son opcionales.
+- **Versión de prueba:** comprobada con Pi en Windows x64. Falta validar la instalación completa en macOS y Linux y el funcionamiento real en Codex y Claude Code.
 
-Ningún servicio externo es obligatorio. Notion, Google Drive, vidIQ u otras plataformas son integraciones opcionales propiedad del anfitrión, usadas solo como evidencia de solo lectura cuando ya tienes una conexión autorizada y lo pides expresamente.
-
-## Actualizar y desinstalar
-
-Actualizar: indica a tu agente la nueva versión (o `Actualizar.cmd -Ref vX.Y.Z -Apply` en un checkout Git limpio). Desinstalar: desregístralo de tu agente; las memorias, marcas y proyectos privados se conservan por defecto y pueden borrarse aparte. Guía completa: [INSTALL.md](INSTALL.md#update-uninstall-and-recovery).
-
-## Limitaciones (v0.2.0-alpha)
-
-Pre-lanzamiento: Codex/Claude Code sin verificar en clientes reales; macOS/Linux sin validar; una corrección sobre un vídeo aprobado vuelve a renderizar el clip completo; el aprendizaje cubre un conjunto fijo de temas creativos; el instalador de transcripción de Windows es solo x64; sin codificación GPU por defecto. Detalles en [CHANGELOG.md](CHANGELOG.md).
-
-## Documentación
-
-[Guía de instalación](INSTALL.md) (EN) · [Arquitectura](docs/architecture.md) · [Seguridad](SECURITY.md) · [Contribuir](CONTRIBUTING.md) · [Avisos de terceros](THIRD_PARTY_NOTICES.md) · [Cambios](CHANGELOG.md) · [Licencia](LICENSE)
+[Instalación](INSTALL.md) · [Carpetas y proyectos](docs/workspaces.md) · [Voces y personajes](docs/continuity.md) · [Seguridad](SECURITY.md) · [Contribuir](CONTRIBUTING.md) · [Licencias de terceros](THIRD_PARTY_NOTICES.md)

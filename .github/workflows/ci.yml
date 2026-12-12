@@ -61,6 +61,8 @@ jobs:
         run: python tools/acs.py --json benchmark --require-cpu
       - name: Unit tests
         run: python -m unittest discover -s tests/unit -v
+      - name: Offline adaptive-effort fixture
+        run: node tests/acceptance/effort.mjs
       - name: Windows install smoke (idempotent double run)
         if: runner.os == 'Windows'
         shell: pwsh

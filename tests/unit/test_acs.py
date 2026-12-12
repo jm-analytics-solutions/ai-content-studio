@@ -50,6 +50,9 @@ class PortableCliTests(unittest.TestCase):
             encoder = root/'bin/fake ffmpeg.exe'
             encoder.parent.mkdir()
             encoder.touch()
+            if os.name!='nt':
+                self.assertIsNone(runtime_path(root, {'ffmpeg':str(encoder)}, 'ffmpeg'))
+                encoder.chmod(0o700)
             self.assertEqual(Path(runtime_path(root, {}, 'hyperframes_cli')), engine)
             self.assertEqual(Path(runtime_path(root, {'ffmpeg':'bin/fake ffmpeg.exe'}, 'ffmpeg')), encoder)
             with patch.dict(os.environ, {'FFMPEG':str(root/'explicit but missing.exe')}):

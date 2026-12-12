@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
+from acs_media import exclusive
 from studio_cli import diagnostics
 
 
@@ -82,6 +83,18 @@ def self_test():
     return result
 
 
+def install_mcp():
+    try: installed=importlib.metadata.version('mcp')=='1.30.0'
+    except importlib.metadata.PackageNotFoundError: installed=False
+    if not installed:
+        venv=ROOT/'tools/.venv'
+        exe=venv/('Scripts/python.exe' if sys.platform=='win32' else 'bin/python')
+        if not exe.is_file(): run([sys.executable,'-m','venv',str(venv)])
+        probe=subprocess.run([str(exe),'-c','import importlib.metadata as m; assert m.version("mcp")=="1.30.0"'],capture_output=True,check=False,timeout=20)  # returncode inspected
+        if probe.returncode:
+            run([str(exe),'-m','pip','--isolated','install','--index-url','https://pypi.org/simple','-r',str(ROOT/'requirements-mcp.txt')])
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--host',choices=('auto','terminal','pi','codex','claude'),default='auto')
@@ -103,15 +116,8 @@ def main():
             p.error('Use INSTALL.md for the current OS.')
         run([pw,'-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'scripts/install.ps1'),'-Modules',args.windows_media])
     if args.install_mcp:
-        try: installed=importlib.metadata.version('mcp')=='1.30.0'
-        except importlib.metadata.PackageNotFoundError: installed=False
-        if not installed:
-            venv=ROOT/'tools/.venv'
-            exe=venv/('Scripts/python.exe' if sys.platform=='win32' else 'bin/python')
-            if not exe.is_file(): run([sys.executable,'-m','venv',str(venv)])
-            probe=subprocess.run([str(exe),'-c','import importlib.metadata as m; assert m.version("mcp")=="1.30.0"'],capture_output=True,check=False)  # returncode inspected
-            if probe.returncode:
-                run([str(exe),'-m','pip','--isolated','install','--index-url','https://pypi.org/simple','-r',str(ROOT/'requirements-mcp.txt')])
+        with exclusive(ROOT/'.local/install.lock'):
+            install_mcp()
     if args.register_pi or args.unregister_pi:
         pi=agent_exe('pi')
         if not pi: p.error('Pi is not on PATH. Install it separately using its official instructions.')
@@ -131,6 +137,6 @@ def main():
 if __name__=='__main__':
     try:
         main()
-    except (ValueError,OSError,subprocess.SubprocessError) as error:
+    except (ValueError,RuntimeError,OSError,subprocess.SubprocessError) as error:
         print(f'Setup blocked: {error}',file=sys.stderr)
         raise SystemExit(2) from error

@@ -27,7 +27,11 @@ def known_brand(brand=None):
             candidate = 'brand:' + slug(brand.casefold())
             row = db.execute("SELECT 1 FROM notes WHERE scope=? AND topic='name' AND status='active'", (candidate,)).fetchone()
             return candidate if row else None
-        rows = db.execute("SELECT scope FROM notes WHERE scope LIKE 'brand:%' AND topic='name' AND status='active' LIMIT 2").fetchall()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='creative_assets'").fetchone():
+            rows = db.execute("""SELECT scope FROM notes WHERE scope LIKE 'brand:%' AND topic='name' AND status='active'
+                                UNION SELECT 'brand:'||brand FROM creative_assets WHERE status='approved' LIMIT 2""").fetchall()
+        else:
+            rows = db.execute("SELECT scope FROM notes WHERE scope LIKE 'brand:%' AND topic='name' AND status='active' LIMIT 2").fetchall()
         return rows[0]['scope'] if len(rows) == 1 else None
 
 

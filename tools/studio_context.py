@@ -1,8 +1,10 @@
 """Bounded host-event adapter. Only routed current-turn text is inspected, never logged."""
 import hashlib
+import json
 import re
 
 from studio_adapt import context_enabled, known_brand
+from studio_assets import recall
 from studio_memory import CREATIVE_VALUES, connect, home, save, search, slug
 
 ROUTE = re.compile(r'\bai content studio\b|(?:crea|haz|prepara|produce|edita|planifica|make|create|mock up|draft|produce|edit|plan).{0,55}\b(?:campaña|campaign|guion|storyboard|v[ií]deo|reel|locución|voiceover)\b',re.I)
@@ -41,7 +43,7 @@ def event(prompt, host, ref='event', *, retrieve=True, learn=True, focused=False
     scope = None
     if brand:
         scope = 'brand:' + slug(brand.group(1).lower())
-    elif focused or OWN.search(prompt):
+    elif focused or OWN.search(prompt) or re.search(r'\b(mi personaje|mi mascota|my character|my mascot)\b',prompt,re.I):
         scope = known_brand(brand_hint)
     if learn and scope and not EXCEPTION.search(prompt):
         decision = hashlib.sha256((host + ':' + str(ref)).encode()).hexdigest()[:20]
@@ -55,8 +57,9 @@ def event(prompt, host, ref='event', *, retrieve=True, learn=True, focused=False
     with connect() as db:
         if not context_enabled(db):
             return None
+        asset = recall(db,scope[6:],BRAND.sub(' ',prompt),prompt=True) if scope else {}
     scopes=([scope] if scope else []) + ['user:self']
-    facts=[]
+    facts=[f'{scope} | asset (verify before use): '+json.dumps(asset,ensure_ascii=False)] if asset else []
     for scope in scopes:
         facts.extend(f"{n['scope']} | {n['topic']} | {n['kind']}: {n['content']}" for n in search(scope,limit=15)
                      if n['kind']!='hypothesis' and n['content'].casefold() in CREATIVE_VALUES.get(n['topic'],set()))

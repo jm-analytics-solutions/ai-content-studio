@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCOPES = {'user','brand','collection','project','campaign','creative','procedure','tool','experience','correction','result'}
 CREATIVE_VALUES = {
+    'quality': {'professional','balanced','draft'},
     'logo-size': {'small','medium','large','small logo','medium logo','large logo'},
     'logo-position': {'corner','center','end-card','off-product'},
     'tone': {'calm','warm','direct','playful','formal','neutral'},

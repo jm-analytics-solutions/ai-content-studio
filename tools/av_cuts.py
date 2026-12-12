@@ -47,6 +47,38 @@ def transcript_cuts(raw):
     return result
 
 
+def word_events(raw, triggers, duration, fps):
+    """Snap words to presentation frames; preserve gaps, not continuous mouth motion."""
+    words = raw.get('words') if isinstance(raw,dict) else raw
+    if not isinstance(words,list) or not words or not isinstance(triggers,dict) or not 0<fps<=240:
+        raise ValueError('Use word timestamps, trigger map and actual video FPS.')
+    duration = seconds(duration)
+    frames = []
+    previous = 0
+    for word in words:
+        if not isinstance(word,dict) or not isinstance(word.get('text'),str):
+            raise ValueError('Expected timed words.')
+        start,end = seconds(word['start']),seconds(word['end'])
+        if start<previous or end<=start or end>duration+0.001:
+            raise ValueError('Invalid or overlapping word alignment for this track.')
+        previous=end
+        token=word['text'].strip().casefold().strip('.,!?¿¡:;')
+        first,stop=math.ceil(start*fps),math.ceil(end*fps)
+        if token and first<stop:
+            frames.append((token,first,stop))
+    events=[]
+    for phrase,effect in triggers.items():
+        terms=phrase.casefold().split()
+        if not terms or not isinstance(effect,str) or not effect.strip():
+            raise ValueError('Specify a word or phrase and a named effect.')
+        hits=[i for i in range(len(frames)) if [w[0] for w in frames[i:i+len(terms)]]==terms]
+        if not hits:
+            raise ValueError(f'Trigger absent from this track: {phrase}')
+        events.extend({'effect':effect,'frame':frames[i][1],'end_exclusive':frames[i+len(terms)-1][2]} for i in hits)
+    return {'events':sorted(events,key=lambda e:e['frame']), 'speech_frames':[[a,b] for _,a,b in frames],
+            'sync':'word windows only; not phonetic lip sync'}
+
+
 def file_identity(path):
     st = path.stat()
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns

@@ -1,8 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
+import { effort } from './effort.mjs';
 import { hook } from '../../hooks/launch.mjs';
 
-const route = /ai content studio|\b(?:campaña|campaign|guion|storyboard|v[ií]deo|reel|locución|voiceover|collage)\b/i;
+const route = /ai content studio|\b(?:campaña|campaign|guion|storyboard|v[ií]deo|reel|locución|voiceover|collage|personaje|character|animation|animaci[oó]n)\b/i;
 const media = /\b(?:v[ií]deos?|reels?|tiktok|collages?|fotogramas?|fotograf[ií]as?|storyboard)\b/i;
 const standing = /^(para la marca|for brand)\s+.+,\s*(siempre prefiero|i always prefer) /i;
 const correction = /prefiero transiciones|i prefer (?:softer|smoother) transitions|logo (?:está|es) demasiado grande|logo is too (?:big|large)/i;
@@ -20,6 +21,7 @@ function display(text: unknown) {
 }
 
 export default function (pi: ExtensionAPI) {
+  const adapt = effort(pi);
   let focused=false;
   let brand: string|undefined;
   let attempted=new Set<string>();
@@ -65,8 +67,9 @@ export default function (pi: ExtensionAPI) {
     async execute(_id,params) {return reply(bridge({action:'recall',...params}));},
   });
   pi.registerTool({
-    name:'acs_confirm',label:'Studio confirmation',description:'Open a real user dialog for Studio learning, sharing context, or approving a presented script/preview revision. Call only when the user requests it. No provider, spend or publication rights.',
-    parameters:Type.Object({action:Type.Union([Type.Literal('learning'),Type.Literal('context'),Type.Literal('approve-script'),Type.Literal('approve-preview')]),
+    name:'acs_confirm',label:'Studio confirmation',description:'Open a real user dialog for Studio learning, sharing context, or approving a presented script/preview or non-reference asset revision. Call only when the user requests it. No provider, spend or publication rights.',
+    parameters:Type.Object({action:Type.Union([Type.Literal('learning'),Type.Literal('context'),Type.Literal('approve-script'),Type.Literal('approve-preview'),Type.Literal('approve-asset')]),
+      asset:Type.Optional(Type.String({maxLength:64})),
       brand:Type.Optional(Type.String({maxLength:64})),campaign:Type.Optional(Type.String({maxLength:64})),revision:Type.Optional(Type.Integer({minimum:1}))}),
     async execute(_id,params,_signal,_update,ctx) {
       if (!ctx.hasUI) return reply({result:'human-review-required',hint:'An interactive host or human terminal is required.'});
@@ -76,8 +79,20 @@ export default function (pi: ExtensionAPI) {
         attempted.add(action);
         const local=action==='learning';
         const accepted=await ctx.ui.confirm(local?'Remember creative preferences locally?':'Share short memories with the model used by this host?',
-          local?'The Studio saves small, scoped preferences, not complete chats or secrets. You can pause, correct or delete them. This does not enable sharing.':'This is separate from local learning. Applicable excerpts can be sent to your current model and retained by the host.');
+          local?'The Studio saves scoped preferences and asset references locally, not chats or secrets. Voice decisions can retain a private sample. You can pause, correct or delete them. This does not enable sharing.':'This is separate from local learning. Applicable excerpts can be sent to your current model and retained by the host.');
         return reply(bridge({action,accepted}));
+      }
+      if (action==='approve-asset') {
+        if (!brand || !params.asset || !revision) return reply({result:'present-the-exact-version-first'});
+        const args={asset:params.asset,brand,revision};
+        const item=bridge({action:'asset-review',...args});
+        if (!item.token || attempted.has(item.token)) return reply({result:'review-unavailable'});
+        attempted.add(item.token);
+        const accepted=await ctx.ui.confirm(`Approve ${display(brand)}/${display(params.asset)} · v${revision}?`,
+          `Save the presented ${display(item.kind)} "${display(item.name)}" for reuse locally?\n`+
+          (item.sample ? `Confirm you listened to: ${display(item.sample)}\n` : '')+
+          `Restrictions: ${display(JSON.stringify(item.restrictions))}. No new usage rights granted.`);
+        return reply(accepted?bridge({action:'asset-decision',...args,token:item.token,accepted}):{result:'declined'});
       }
       if (!brand || !campaign || !revision) return reply({result:'present-the-exact-revision-first'});
       const args={stage:action,brand,campaign,revision};
@@ -114,6 +129,7 @@ export default function (pi: ExtensionAPI) {
          'Vision is not confirmed: use acs_vision before opening visual evidence; if unavailable, label visual claims unverified.');
     }
     if (!route.test(event.prompt)) return;
+    adapt(event.prompt,ctx.model);
     const output=hook('pi',JSON.stringify({prompt:event.prompt,focused,brand}));
     if (!output) return;
     try {

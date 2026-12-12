@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import datetime as dt
+import contextlib
 import hashlib
 import html as html_lib
 import json
@@ -19,8 +19,10 @@ from pathlib import Path
 from typing import Any
 
 import av_cuts
-from acs import config_for, root_path
-from acs_media import runtime_path
+from acs import config_for, memory_bytes, root_path
+from acs_media import exclusive, runtime_path, usage
+from studio_memory import connect, home, learn_enabled
+from studio_workspace import route_output, safe
 
 ROOT = root_path(None)
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
@@ -62,6 +64,8 @@ def make_output(path: Path, force: bool = False, directory: bool = False) -> Pat
 
 
 def run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 180, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    if not 0 < timeout <= 86400:
+        raise ValueError('Invalid command timeout.')
     try:
         p = subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env, text=True, capture_output=True, timeout=timeout, errors="replace", check=False)  # returncode inspected below
     except FileNotFoundError as e:
@@ -163,18 +167,9 @@ def cmd_hyperframes_audit(args: argparse.Namespace) -> None:
 
 
 def cmd_campaign(args: argparse.Namespace) -> None:
-    brand = re.sub(r"[^a-z0-9-]+", "-", args.brand.lower()).strip("-")
-    if not brand: raise ValueError("Identificador de marca vacío")
-    slug = re.sub(r"[^a-z0-9-]+", "-", args.name.lower()).strip("-")
-    if not slug: raise ValueError("Nombre de campaña vacío")
-    base = ROOT / "campaigns" / brand / slug
-    if base.exists(): raise FileExistsError(f"La campaña ya existe: {base}")
-    for name in ("01_Originales", "02_Guion-y-edicion", "03_Para-revisar", "04_Listo-para-publicar"):
-        (base / name).mkdir(parents=True, exist_ok=False)
-    payload = {"brand": brand, "campaign": args.name, "created_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "status": "brief_pending", "approval_required_before_final_render": True, "auto_publish": False}
-    (base / "campaign.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (base / "README.md").write_text(f"# {args.name}\n\nMarca: **{brand}**. Estado inicial: brief pendiente.\n\n- 01_Originales: recibe copias de trabajo; conserva aparte los originales.\n- 02_Guion-y-edicion: guion, investigación, selección de tomas y proyecto editable.\n- 03_Para-revisar: previews y exportaciones versionadas.\n- 04_Listo-para-publicar: solo material aprobado; no se publica desde este framework.\n", encoding="utf-8")
-    emit({"created": str(base), "files": ["campaign.json", "README.md"], "originals_modified": False})
+    """Legacy entry point: plan a private editable, never create a commercial tree in the checkout."""
+    from studio_workspace import prepare_editable
+    emit(prepare_editable(args.workspace,args.brand,args.name,1,args.language))
 
 
 def folder_files(folder: Path, extensions=None, top_level=False) -> list[Path]:
@@ -363,21 +358,90 @@ def audio_stats(path: Path) -> dict[str, Any]:
     return {"path":str(path),"sample_rate_hz":int(rate),"channels":int(audio.shape[1]),"duration_s":round(len(audio)/rate,3),"peak_dbfs":round(20*math.log10(max(peak,1e-12)),2),"rms_dbfs":round(20*math.log10(max(rms,1e-12)),2),"clipped_samples_pct":round(float(np.mean(np.abs(audio)>=0.999))*100,5)}
 
 
-def synthesize_one(text: str, voice: str, out: Path, speed: float = 1.0, force: bool = False) -> dict[str, Any]:
+def load_kokoro():
     import onnxruntime as ort
-    import soundfile as sf
     from kokoro_onnx import Kokoro
-    out = make_output(out, force)
     model_path = Path(configured("kokoro_model")); voices_path = Path(configured("kokoro_voices"))
     if not model_path.is_file() or not voices_path.is_file(): raise FileNotFoundError("Kokoro ONNX/voices no disponibles; descarga los recursos oficiales indicados en README.md")
     # Bound CPU concurrency for predictable inference; avoid implicitly selecting a GPU runtime.
     cap = {"low_resource": 2, "advanced": 8}.get(load_config().get("performance_profile"), 4)
     opts = ort.SessionOptions(); opts.intra_op_num_threads = min(cap, os.cpu_count() or 2); opts.inter_op_num_threads = 1; opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     session = ort.InferenceSession(str(model_path), sess_options=opts, providers=["CPUExecutionProvider"])
-    t0=time.perf_counter(); model=Kokoro.from_session(session,str(voices_path)); samples,rate=model.create(text,voice=voice,speed=speed,lang="es")
+    return Kokoro.from_session(session,str(voices_path))
+
+
+def synthesize_one(text: str, voice: str, out: Path, speed: float = 1.0, force: bool = False, *, model=None, language='es') -> dict[str, Any]:
+    import soundfile as sf
+    if not text.strip() or not 0.5 <= speed <= 2:
+        raise ValueError('Check phrase and playback speed.')
+    out = make_output(out,force)
+    t0=time.perf_counter()
+    model = model if model is not None else load_kokoro()
+    samples,rate=model.create(text,voice=voice,speed=speed,lang=language)
     sf.write(out,samples,rate,subtype="PCM_16")
-    result=audio_stats(out); result.update({"voice":voice,"language":"es","elapsed_s":round(time.perf_counter()-t0,2),"model":"kokoro-v1.0.int8 (CPU ONNX Runtime)","commercial_license_note":"Kokoro model Apache-2.0; the local phonemizer package is GPLv3 and is not embedded in exported media."})
+    result=audio_stats(out)
+    if result['duration_s']<=0 or result['peak_dbfs'] < -60:
+        raise ValueError('Empty or silent phrase.')
+    result.update({"voice":voice,"language":language,"elapsed_s":round(time.perf_counter()-t0,2),"model":"kokoro-v1.0.int8 (CPU ONNX Runtime)","commercial_license_note":"Kokoro model Apache-2.0; the local phonemizer package is GPLv3 and is not embedded in exported media."})
     return result
+
+
+def cmd_lines(args):
+    from importlib.metadata import version
+
+    from studio_assets import pinned
+    from studio_memory import clean
+    from studio_workspace import digest
+
+    clock=time.perf_counter(),time.process_time()
+    with connect() as db:
+        item=pinned(db,args.brand,{'id':args.voice,'version':args.version},{'voice'})
+    p=item['profile']
+    if (p['engine']!='kokoro-onnx' or p['origin']!='original' or p.get('processing') or p.get('seed') is not None
+            or p['parameters'].keys()-{'speed'}):
+        raise ValueError('This exact recipe needs another validated runtime. Do not substitute a different voice.')
+    if version('kokoro-onnx')!=p['engine_version']:
+        raise ValueError('Incompatible voice engine version.')
+    for role in ('model','voices'):
+        if Path(configured('kokoro_'+role)).resolve()!=Path(item['files'][role]['path']):
+            raise ValueError('Configured resources differ from the approved voice.')
+    if args.file.stat().st_size>64000:
+        raise ValueError('Use a smaller batch.')
+    lines=json.loads(args.file.read_text(encoding='utf-8'))
+    if not isinstance(lines,list) or not 1<=len(lines)<=64:
+        raise ValueError('Use a list of 1–64 phrases.')
+    texts=[clean(line) for line in lines]
+    speed=p['parameters'].get('speed',1)
+    if type(speed) not in (int,float) or not 0.5<=speed<=2:
+        raise ValueError('Check the approved speed.')
+    result=[]
+    model=None
+    for line in texts:
+        for word,pronunciation in p.get('pronunciations',{}).items():
+            line=re.sub(r'(?<!\w)'+re.escape(word)+r'(?!\w)',lambda _,s=pronunciation:s,line)
+        key=hashlib.sha256(json.dumps([item['files'],p,line],sort_keys=True).encode()).hexdigest()
+        out=safe(home(),Path('audio')/args.brand/args.voice/str(args.version)/(key+'.wav'))
+        proof=out.with_suffix('.sha256')
+        if proof.is_symlink():
+            raise ValueError('Invalid cache metadata.')
+        reused=out.exists()
+        if reused:
+            if not proof.is_file() or digest(out)!=proof.read_text(encoding='ascii'):
+                raise ValueError('Cached audio changed. Preserve it for review.')
+            stats=audio_stats(out)
+        else:
+            if model is None:
+                model=load_kokoro()
+            out.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+                stage=Path(tmp)/'line.wav'
+                stats=synthesize_one(line,p['voice_id'],stage,speed,model=model,language=p['language'])
+                with proof.open('x',encoding='ascii') as f:
+                    f.write(digest(stage))
+                with stage.open('rb') as src, out.open('xb') as dst:
+                    shutil.copyfileobj(src,dst)
+        result.append(stats | {'path':str(out),'reused':reused})
+    emit({'lines':result,'listening':'pending','continuity':'pending','resources':usage(*clock)})
 
 
 def cmd_voice(args: argparse.Namespace) -> None:
@@ -392,7 +456,9 @@ def cmd_transcribe(args: argparse.Namespace) -> None:
     outdir=Path(args.output_dir).resolve(); outdir.mkdir(parents=True,exist_ok=True)
     transcript = outdir / "transcript.json"
     sidecars = [outdir / f"{src.stem}.{ext}" for ext in ("srt", "vtt")]
-    expected = [transcript, *sidecars]
+    proof=outdir/'alignment.json'
+    source_hash,identity=av_cuts.fingerprint(src)
+    expected = [transcript, *sidecars, proof]
     if any(p.resolve() == src or (p.exists() and p.samefile(src)) for p in expected):
         raise ValueError("El destino de la transcripción coincide con el original.")
     existing = [str(p) for p in expected if p.exists() or p.is_symlink()]
@@ -413,14 +479,37 @@ def cmd_transcribe(args: argparse.Namespace) -> None:
             run([configured("node"), cli, "transcribe", str(generated), "--to", target.suffix[1:], "-o", str(dst)], timeout=120, env=env)
             if not dst.is_file(): raise RuntimeError(f"HyperFrames no generó {target.name}.")
             created.append(dst)
-        for src_artifact, target in zip(created, expected):
+        if av_cuts.file_identity(src)!=identity:
+            raise ValueError('Source changed during transcription.')
+        evidence=stage/'alignment.json'
+        evidence.write_text(json.dumps({'audio':source_hash,'words':av_cuts.fingerprint(generated)[0]}),encoding='utf-8')
+        created.append(evidence)
+        for src_artifact, target in zip(created, expected, strict=True):
             if args.force:
                 src_artifact.replace(target)
             else:
                 with src_artifact.open("rb") as inp, target.open("xb") as out:
                     shutil.copyfileobj(inp, out)
     emit({"input": str(src), "language": args.language, "engine": "whisper.cpp", "model": args.model,
-          "transcript_json": str(transcript), "captions": [str(s) for s in sidecars]})
+          "alignment":str(proof),"transcript_json": str(transcript), "captions": [str(s) for s in sidecars]})
+
+
+def cmd_cues(args):
+    from fractions import Fraction
+
+    proof=json.loads(args.transcript.with_name('alignment.json').read_text(encoding='utf-8'))
+    if proof!={'audio':av_cuts.fingerprint(args.audio)[0],'words':av_cuts.fingerprint(args.transcript)[0]}:
+        raise ValueError('The track or transcript changed. Realign before scheduling events.')
+    info=ffprobe(args.audio)
+    if not any(s['codec_type']=='audio' for s in info['streams']):
+        raise ValueError('No audio stream.')
+    video=next((s for s in info['streams'] if s['codec_type']=='video' and not s.get('disposition',{}).get('attached_pic')),None)
+    fps=Fraction(args.fps)
+    if video and (Fraction(video['avg_frame_rate'])!=fps or Fraction(video['r_frame_rate'])!=fps):
+        raise ValueError('Use the actual constant video frame rate.')
+    result=av_cuts.word_events(json.loads(args.transcript.read_text(encoding='utf-8')),
+                               json.loads(args.triggers.read_text(encoding='utf-8')),float(info['format']['duration']),float(fps))
+    emit(result | {'fps':str(fps),'alignment':proof})
 
 
 def cmd_subtitles(args: argparse.Namespace) -> None:
@@ -443,7 +532,7 @@ def cmd_caption_scene(args: argparse.Namespace) -> None:
     if not src.is_file(): raise FileNotFoundError(f"No existe el JSON de transcripción: {src}")
     if not (project / "index.html").is_file(): raise FileNotFoundError(f"No es un proyecto HyperFrames: {project}")
     filename = Path(args.filename)
-    if filename.is_absolute() or ".." in filename.parts or filename.suffix.lower() != ".html":
+    if filename.is_absolute() or len(filename.parts)!=1 or filename.suffix.lower() != ".html":
         raise ValueError("--filename debe ser un nombre .html simple dentro de compositions/")
     composition_id = re.sub(r"[^a-z0-9_-]+", "-", filename.stem.lower()).strip("-")
     if not composition_id: raise ValueError("El nombre de composición no produce un ID HTML válido")
@@ -466,7 +555,7 @@ def cmd_caption_scene(args: argparse.Namespace) -> None:
             groups.append(current); current=[]
         current.append(word)
     if current: groups.append(current)
-    out = make_output(project / "compositions" / filename, args.force)
+    out = make_output(safe(project,Path('compositions')/filename), args.force)
     cue_times=[[max(0.0, group[0]["start"]-0.05), group[-1]["end"]+0.12] for group in groups]
     for i in range(len(groups)-1):
         # Keep cues mutually exclusive while preserving each word's spoken window.
@@ -532,13 +621,37 @@ def cmd_cover(args: argparse.Namespace) -> None:
     emit({"output":str(out),"dimensions":[w,h],"source":str(src),"originals_modified":False})
 
 
+def gpu_recovery(key, *, record=False):
+    """Short, local negative cache. No diagnostic text or path stored."""
+    if not key or not (home()/'studio.sqlite3').exists():
+        return False
+    with connect(write=record) as db:
+        if not learn_enabled(db):
+            return False
+        if record:
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('gpu-recovery',?)",
+                       (json.dumps({'key':key,'until':time.time()+3600}),))
+            return True
+        row=db.execute("SELECT value FROM settings WHERE key='gpu-recovery'").fetchone()
+        prior=json.loads(row[0]) if row else {}
+        return prior.get('key')==key and prior['until']>time.time()
+
+
 def cmd_render(args: argparse.Namespace) -> None:
     project=Path(args.project).resolve()
     if not (project/"index.html").is_file(): raise FileNotFoundError(f"No index.html en {project}")
     out=make_output(Path(args.output),args.force); cli=Path(configured("hyperframes_cli")); env=hyperframes_environment()
     workers = args.workers if args.workers is not None else (2 if load_config().get("performance_profile") == "advanced" else 1)
     gpu = (["--browser-gpu"] if args.browser_gpu else []) + (["--gpu"] if args.gpu_encode else [])
-    fallback = False
+    if workers<1 or args.fps<=0 or args.timeout<=0:
+        raise ValueError('Check worker count, frame rate and time limit.')
+    key=None
+    if gpu and cli.is_file():
+        context=[sys.platform,gpu,str(cli),av_cuts.file_identity(cli),str(project),av_cuts.fingerprint(project/'index.html')[0],
+                 args.fps,args.quality,args.resolution,workers,configured('node'),configured('ffmpeg')]
+        key=hashlib.sha256(json.dumps(context).encode()).hexdigest()
+    known=gpu_recovery(key)
+    fallback = known
     with tempfile.TemporaryDirectory(prefix="acs-render-", dir=out.parent) as tmp:
         partial = Path(tmp) / "render.mp4"
         cmd=[configured("node"),str(cli),"render",str(project),"--workers",str(workers),"--fps",str(args.fps),"--quality",args.quality,"--output",str(partial)]
@@ -550,16 +663,18 @@ def cmd_render(args: argparse.Namespace) -> None:
                 raise RuntimeError("El motor no generó el archivo de revisión.")
             return validate_media(partial, args.timeout, render_output=True)
         try:
-            summary = attempt(gpu)
+            summary = attempt([] if known else gpu)
         except RuntimeError as err:
-            if not gpu: raise
+            if known or not gpu or not re.search(r'(?i)cuda|nvenc|webgl|device lost|out of (?:video )?memory|gpu (?:failed|error|unavailable)',str(err).split('\n',1)[-1]):
+                raise
             print(f"Render GPU falló; reintentando sin flags GPU: {err}", file=sys.stderr)
             partial.unlink(missing_ok=True)
             fallback = True
             summary = attempt([])
+            gpu_recovery(key,record=True)
         if out.exists() and not args.force: raise FileExistsError(f"El destino ya existe: {out}")
         partial.replace(out)
-    emit({"project":str(project),"output":str(out),"bytes":out.stat().st_size,"cpu_fallback":fallback,"validation":summary})
+    emit({"project":str(project),"output":str(out),"bytes":out.stat().st_size,"cpu_fallback":fallback,"known_recovery":known,"validation":summary})
 
 
 def validate_media(path: Path, timeout: int, *, render_output=False) -> dict[str, Any]:
@@ -622,7 +737,7 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument('--verify', action='store_true', help='ejecutar doctor del mismo entorno')
     x.add_argument('--skills-dir', type=Path, help='skills autónomas del anfitrión; no usar para bundles de plugins')
     x.set_defaults(func=cmd_hyperframes_audit)
-    x=sub.add_parser("campaign",help="crear una campaña de marca aislada"); x.add_argument("--brand",required=True); x.add_argument("--name",required=True); x.set_defaults(func=cmd_campaign)
+    x=sub.add_parser("campaign",help="crear una campaña de marca aislada"); x.add_argument("--brand",required=True); x.add_argument("--name",required=True); x.add_argument('--workspace',required=True,type=Path); x.add_argument('--language',choices=('es','en'),default='es'); x.set_defaults(func=cmd_campaign)
     x=sub.add_parser("inspect",help="inventario de imágenes, vídeos y audio"); x.add_argument("path"); x.add_argument('--cache',action='store_true',help='guardar metadatos por hash sin rutas en SQLite local'); x.set_defaults(func=cmd_inspect)
     x.add_argument('--type', choices=('video','audio','image')); x.add_argument('--top-level', action='store_true')
     x=sub.add_parser("collage",help="contact sheet de imágenes"); x.add_argument("path"); x.add_argument("--output",required=True); x.add_argument("--columns",type=int,default=4); x.add_argument("--cell-width",type=int,default=360); x.add_argument("--cell-height",type=int,default=240); x.add_argument("--background",default="#20242b"); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_collage)
@@ -632,6 +747,9 @@ def build_parser() -> argparse.ArgumentParser:
     x=sub.add_parser("duplicates",help="encontrar duplicados SHA-256 sin borrar"); x.add_argument("path"); x.set_defaults(func=cmd_duplicates)
     x.add_argument('--type', choices=('video','audio','image')); x.add_argument('--top-level', action='store_true')
     x=sub.add_parser("select",help="clasificar medios para revisión manual"); x.add_argument("path"); x.add_argument("--output",required=True); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_select)
+    x=sub.add_parser('lines',help='Reuse approved voice and synthesize only missing phrases')
+    x.add_argument('brand'); x.add_argument('voice'); x.add_argument('version',type=int); x.add_argument('file',type=Path)
+    x.set_defaults(func=cmd_lines)
     x=sub.add_parser("voice",help="generar voz española local con Kokoro ONNX"); x.add_argument("--text"); x.add_argument("--text-file"); x.add_argument("--voice",required=True,choices=["ef_dora","em_alex","em_santa"]); x.add_argument("--output",required=True); x.add_argument("--speed",type=float,default=1.0); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_voice)
     x=sub.add_parser("transcribe",help="transcribir a JSON, SRT y VTT con HyperFrames/whisper.cpp"); x.add_argument("input"); x.add_argument("--output-dir",required=True); x.add_argument("--model",default="small"); x.add_argument("--language",default="es",help="es o auto para detección Whisper"); x.add_argument("--timeout",type=int,default=1800); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_transcribe)
     x=sub.add_parser("cut-plan", help="proponer cortes de muletillas o intervalos manuales sin editar el vídeo")
@@ -647,6 +765,9 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--output", type=Path, required=True)
     x.add_argument("--timeout", type=int, default=900)
     x.set_defaults(func=lambda args: emit(av_cuts.render(args, ffprobe, run, configured("ffmpeg"))))
+    x=sub.add_parser('cues',help='Word triggers bound to verified final audio and transcript')
+    x.add_argument('audio',type=Path); x.add_argument('transcript',type=Path); x.add_argument('triggers',type=Path)
+    x.add_argument('--fps',required=True); x.set_defaults(func=cmd_cues)
     x=sub.add_parser("subtitles",help="exportar SRT/VTT desde JSON de HyperFrames"); x.add_argument("transcript"); x.add_argument("--output-dir",required=True); x.add_argument("--formats",default="srt,vtt"); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_subtitles)
     x=sub.add_parser("caption-scene",help="crear subcomposición de cues temporizados desde JSON word-level"); x.add_argument("transcript"); x.add_argument("--project",required=True); x.add_argument("--filename",default="captions.html"); x.add_argument("--width",type=int,default=1080); x.add_argument("--height",type=int,default=1920); x.add_argument("--top",type=int,default=1040); x.add_argument("--max-words",type=int,default=5); x.add_argument("--pause-threshold",type=float,default=0.15); x.add_argument("--force",action="store_true"); x.set_defaults(func=cmd_caption_scene)
     x=sub.add_parser("script-check",help="comparar guion esperado con transcripción ASR"); x.add_argument("expected"); x.add_argument("transcript"); x.set_defaults(func=cmd_scriptcheck)
@@ -662,8 +783,18 @@ def main() -> int:
     try:
         args=build_parser().parse_args()
         if getattr(args,"text",None) is None and getattr(args,"text_file",None) is None and args.command=="voice": raise ValueError("Indica --text o --text-file")
-        args.func(args); return 0
-    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as e:
+        route_output(args)
+        heavy=args.command in ('voice','lines','render','transcribe')
+        with exclusive(home()/'media.lock') if heavy else contextlib.nullcontext():
+            if heavy:
+                available=memory_bytes(available=True)
+                if available is not None and available<512*1024**2:
+                    raise RuntimeError('Insufficient free RAM for a media job.')
+                if shutil.disk_usage(home()).free<64*1024**2:
+                    raise RuntimeError('Insufficient private working space.')
+            args.func(args)
+        return 0
+    except (OSError,ValueError,RuntimeError,ImportError,TypeError,KeyError,ZeroDivisionError,subprocess.SubprocessError) as e:
         print(f"ERROR: {e}",file=sys.stderr); return 2
 
 if __name__=="__main__": raise SystemExit(main())

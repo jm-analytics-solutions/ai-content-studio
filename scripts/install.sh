@@ -16,14 +16,25 @@ elif command -v python >/dev/null 2>&1; then PYTHON=$(command -v python)
 else echo 'Python 3 is required; install it from the official Python distribution.' >&2; exit 2
 fi
 
+if [ "$INSTALL_PYTHON$INSTALL_HYPERFRAMES" != 00 ] && [ "${ACS_INSTALL_CHILD:-}" != "$ROOT" ]; then
+  exec "$PYTHON" -c '
+import os,subprocess,sys
+from pathlib import Path
+root=Path(sys.argv[1])
+sys.path.insert(0,str(root/"tools"))
+from acs_media import exclusive
+with exclusive(root/".local/install.lock"):
+    sys.exit(subprocess.call(["sh",str(root/"scripts/install.sh"),*sys.argv[2:]],env=os.environ|{"ACS_INSTALL_CHILD":str(root)}))
+' "$ROOT" "$@"
+fi
 if [ "$INSTALL_PYTHON" -eq 1 ]; then
   VENV="$ROOT/tools/.venv"
+  "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info[:2]==(3,13) else "Select a compatible Python 3.13 environment first.")'
   if [ ! -x "$VENV/bin/python" ]; then "$PYTHON" -m venv "$VENV"; fi
-  if "$VENV/bin/python" -c 'import PIL, numpy, cv2, soundfile, kokoro_onnx, yt_dlp' >/dev/null 2>&1; then
-    printf '%s\n' 'Reusing the existing Python runtime; all required framework imports are available.'
-  else
-    "$VENV/bin/python" -m pip install --disable-pip-version-check -r "$ROOT/requirements.txt"
-  fi
+  "$VENV/bin/python" -c 'import sys; sys.exit(0 if sys.version_info[:2]==(3,13) else "Existing Python environment is incompatible.")'
+  "$VENV/bin/python" -m pip --isolated --disable-pip-version-check install --index-url https://pypi.org/simple -c "$ROOT/requirements-lock.txt" -r "$ROOT/requirements.txt"
+  "$VENV/bin/python" -m pip check
+  "$VENV/bin/python" -c 'import PIL, numpy, cv2, soundfile, kokoro_onnx, yt_dlp'
   PYTHON="$VENV/bin/python"
 fi
 
@@ -34,6 +45,7 @@ if [ "$INSTALL_HYPERFRAMES" -eq 1 ]; then
   else
     command -v node >/dev/null 2>&1 || { echo 'Node.js is required for the opt-in HyperFrames install.' >&2; exit 2; }
     command -v npm >/dev/null 2>&1 || { echo 'npm is required for the opt-in HyperFrames install.' >&2; exit 2; }
+    node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if(major<22 || (major===22 && minor<19)) process.exit(2)'
     mkdir -p "$ROOT/.runtime/hyperframes"
     PIN=$("$PYTHON" -c 'import json,re,sys; from pathlib import Path; v=json.loads(Path(sys.argv[1]).read_text())["hyperframes"]["version"]; assert re.fullmatch(r"\d+\.\d+\.\d+",v); print(v)' "$ROOT/models/manifest.json")
     npm install --prefix "$ROOT/.runtime/hyperframes" --no-audit --no-fund --save-exact "hyperframes@$PIN"

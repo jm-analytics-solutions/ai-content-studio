@@ -2,6 +2,15 @@
 
 All notable changes to AI Content Studio. This project follows [semantic versioning](https://semver.org/) as far as an alpha allows. Dates are ISO.
 
+## [0.4.0-alpha.1] — preview
+
+- Ask what to reuse, test or consider installing for a specific goal. Includes audio mixing and optional Qwen3-TTS model guidance, not a Qwen inference backend.
+
+- Brand-scoped asset versions, linked voices and animation geometry; phrase cache and word events.
+- Workspace guard, verified view recovery, private working files and pending sample lifecycle.
+- Explicit runtime inventory, bounded GPU recovery, isolated installs and session-only Pi effort opt-in.
+- [Compatibility, migration boundaries and benchmarks](docs/continuity.md).
+
 ## [0.3.0-alpha] — unpublished candidate
 
 - One adaptive production workflow, with visual capability checks in Pi and scoped, same-provider model selection when catalog rates and context permit. No secondary paid inference or model downloads.

@@ -79,6 +79,9 @@ if ($CheckOnly) {
     Invoke-Checked $py @('tools/acs.py','--json','doctor')
     return
 }
+New-Item -ItemType Directory -Force -Path (Join-Path $root '.local') | Out-Null
+$lease = [System.IO.File]::Open((Join-Path $root '.local/install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+try {
 if ($UseSavedModules) {
     if (Test-Path -LiteralPath '.local/preferences.json') {
         $Modules = (Get-Content -Raw '.local/preferences.json' | ConvertFrom-Json).modules
@@ -144,6 +147,7 @@ if ($modulesWanted -contains 'hyperframes') {
     }
     Invoke-Checked $node @($hf,'--version')
 }
-Invoke-Checked $py (@('scripts/setup_modules.py') + $modulesWanted)
+Invoke-Checked $py (@('-c','import sys; from scripts.setup_modules import main; main(sys.argv[1:])') + $modulesWanted)
 Invoke-Checked $py @('tools/acs.py','--json','doctor')
 Write-Output "Ready / Listo: $($modulesWanted -join ', '). Run Iniciar.cmd or Diagnosticar.cmd demo --output demo.mp4"
+} finally { $lease.Dispose() }

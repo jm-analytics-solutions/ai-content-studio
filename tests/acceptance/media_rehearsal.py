@@ -134,6 +134,8 @@ def main(gsap):
     assert not Path(r1['visible']).exists() and Path(r1['archive']).is_file()
     campaign('approve-script',2,confirmed=True);r2=render('preview',2)
     campaign('approve-preview',2,confirmed=True);final=render('final',2)
+    assert campaign('final',2)['reused'] is True
+    assert campaign('guard',2)['missing_views']==[]
     checked=av('validate',final['visible'],'--strict')
     assert originals=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in media.iterdir()}
     evidence = av('frames',final['visible'],'--output',scratch/'qc','--samples','4','--width','240')
