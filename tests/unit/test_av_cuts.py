@@ -40,7 +40,7 @@ class CutCliTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix='ACS cut prueba á ')
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()  # Follow macOS aliases and expand Windows short names.
         self.src = self.root / 'original.mkv'
         self.plan = self.root / 'review.json'
         self.out = self.root / 'preview.mp4'

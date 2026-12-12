@@ -32,7 +32,7 @@ class StudioTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory(prefix='acs studio ')
         self.addCleanup(tmp.cleanup)
-        self.base=Path(tmp.name)
+        self.base=Path(tmp.name).resolve()  # Compare against canonical paths returned by the campaign CLI.
         self.enterContext(patch.dict(os.environ,{'ACS_DATA_HOME':str(self.base/'private')}))
 
     def note(self, scope='brand:sun', content='small logo', kind='explicit', key='decision', automatic=False):

@@ -1,6 +1,6 @@
 {
   "name": "AI Content Studio",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "compatibility_aliases": ["AV-Framework"],
   "paths": {
     "ffmpeg": "ffmpeg",

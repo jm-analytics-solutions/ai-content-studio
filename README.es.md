@@ -1,6 +1,6 @@
 # AI Content Studio
 
-[English](README.md) · [Novedades de 0.4.0-alpha.1](CHANGELOG.md) · [Licencia](LICENSE)
+[English](README.md) · [Novedades de 0.4.0-alpha.2](CHANGELOG.md) · [Licencia](LICENSE)
 
 Convierte tus fotos, vídeos o ideas en un guion, una vista previa y un vídeo final con el asistente de IA que ya usas. Tú decides qué conservar, qué cambiar y cuándo publicar.
 
@@ -34,12 +34,12 @@ Studio revisa qué herramientas encuentra, te explica qué falta y propone una p
 
 Puedes pedírselo al asistente:
 
-> Actualiza AI Content Studio a v0.4.0-alpha.1. Revisa cómo está instalado, haz una copia de seguridad de mis datos privados, conserva mis proyectos y comprueba que funciona. No instales herramientas opcionales.
+> Actualiza AI Content Studio a v0.4.0-alpha.2. Revisa cómo está instalado, haz una copia de seguridad de mis datos privados, conserva mis proyectos y comprueba que funciona. No instales herramientas opcionales.
 
 **Si usas Pi** y `pi list` muestra el paquete de GitHub fijado a una versión anterior, guarda una copia de tus datos y de los cambios locales antes de ejecutar:
 
 ```sh
-pi install git:github.com/jm-analytics-solutions/ai-content-studio@v0.4.0-alpha.1
+pi install git:github.com/jm-analytics-solutions/ai-content-studio@v0.4.0-alpha.2
 ```
 
 Vuelve a abrir Pi y comprueba la versión con `pi list`. Si lo instalaste desde una carpeta local o un ZIP, sigue la [guía de actualización](INSTALL.md#update-uninstall-and-recovery) para no tener dos copias activas.

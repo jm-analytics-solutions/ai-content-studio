@@ -2,6 +2,10 @@
 
 All notable changes to AI Content Studio. This project follows [semantic versioning](https://semver.org/) as far as an alpha allows. Dates are ISO.
 
+## [0.4.0-alpha.2] — preview
+
+- Use canonical temporary paths in duplicate detection and storyboard tests. Windows short names and macOS folder aliases now compare against the same physical workspace as the CLI. No production or data format changes since alpha.1.
+
 ## [0.4.0-alpha.1] — preview
 
 - Ask what to reuse, test or consider installing for a specific goal. Includes audio mixing and optional Qwen3-TTS model guidance, not a Qwen inference backend.

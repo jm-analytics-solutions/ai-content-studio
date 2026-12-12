@@ -1,6 +1,6 @@
 # AI Content Studio
 
-**[Leer en español](README.es.md)** · [What's new in 0.4.0-alpha.1](CHANGELOG.md) · [License](LICENSE)
+**[Leer en español](README.es.md)** · [What's new in 0.4.0-alpha.2](CHANGELOG.md) · [License](LICENSE)
 
 Turn a folder of photos, clips or ideas into a script, a preview and a finished video with the AI assistant you already use. You decide what to keep, what to change and when to publish.
 
@@ -32,12 +32,12 @@ Studio checks what it can find, explains what's missing and suggests a small tes
 
 ## Already using Studio? Update it
 
-> Update AI Content Studio to v0.4.0-alpha.1. Check how it was installed, back up my private data, preserve my projects and test the update. Don't install optional tools.
+> Update AI Content Studio to v0.4.0-alpha.2. Check how it was installed, back up my private data, preserve my projects and test the update. Don't install optional tools.
 
 **Pi users:** if `pi list` shows this GitHub package pinned to an older version, back up your data and any changes in the package folder, then run:
 
 ```sh
-pi install git:github.com/jm-analytics-solutions/ai-content-studio@v0.4.0-alpha.1
+pi install git:github.com/jm-analytics-solutions/ai-content-studio@v0.4.0-alpha.2
 ```
 
 Reopen Pi and check `pi list`. For a local folder or ZIP, [follow the update guide](INSTALL.md#update-uninstall-and-recovery) instead of installing a second copy.

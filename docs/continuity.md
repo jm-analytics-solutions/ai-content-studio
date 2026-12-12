@@ -1,4 +1,4 @@
-# Creative continuity · 0.4.0-alpha.1 (preview)
+# Creative continuity · 0.4.0-alpha.2 (preview)
 
 Based on the public workspace branch at `0e22eda`, not a replacement for the host, a new memory service or a public release. The CLI examples use `acs` for `python tools/acs.py`. All examples are synthetic. Store JSON inputs, outputs and the existing SQLite home outside the checkout. Back up the entire private home and editables before updating; `studio export` remains a **notes** export, not an asset or campaign backup. Migrations add tables/nullable columns without reinterpreting prior approvals.
 

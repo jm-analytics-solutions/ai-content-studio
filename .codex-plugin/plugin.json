@@ -1,6 +1,6 @@
 {
   "name": "ai-content-studio",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "description": "Local-first commercial research, brand memory and approved audiovisual production.",
   "skills": "./skills",
   "hooks": "./hooks/codex.json"
